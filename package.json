@@ -1,0 +1,28 @@
+{
+  "name": "wednesday",
+  "version": "1.0.0",
+  "description": "A free, self-hosted work management app: boards, Gantt, calendar, automations and client links.",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "build": "esbuild src/client/main.ts --bundle --minify --outfile=public/app.js --target=es2022",
+    "start": "npm run build && NODE_NO_WARNINGS=1 tsx src/server/index.ts",
+    "typecheck": "tsc",
+    "i18n": "node scripts/i18n.mjs",
+    "backup": "NODE_NO_WARNINGS=1 tsx scripts/backup.ts",
+    "reset-password": "NODE_NO_WARNINGS=1 tsx scripts/reset-password.ts",
+    "test": "tsc && node scripts/i18n.mjs --check && playwright test"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "express": "^4.22.3",
+    "tsx": "^4.23.15"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,0 +1,9 @@
+node_modules/
+data/
+backups/
+*.db
+*.db-*
+.env
+public/app.js
+test-results/
+playwright-report/

@@ -1,0 +1,18 @@
+# systemd service. Copy to /etc/systemd/system/, then: sudo systemctl enable --now wednesday
+[Unit]
+Description=Wednesday
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=wednesday
+WorkingDirectory=/opt/wednesday
+ExecStart=/usr/bin/npm start
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

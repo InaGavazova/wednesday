@@ -1,0 +1,6 @@
+# Caddy gets the https certificate by itself. Use your own address.
+wednesday.example.com {
+	encode gzip
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy 127.0.0.1:4000
+}
