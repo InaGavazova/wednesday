@@ -1,3 +1,4 @@
+import { carryCell } from '../values.js';
 import { Router } from 'express';
 import type { DB } from '../db.js';
 import { requireUser } from '../auth.js';
@@ -26,8 +27,8 @@ export function copyBoard(db: DB, src: any, o: { name: string; kind: 'board' | '
     const nid = Number(db.prepare('INSERT INTO items (board_id, group_id, parent_id, name, position, created_by) VALUES (?, ?, ?, ?, ?, ?)')
       .run(id, it.group_id ? grpMap.get(it.group_id) ?? null : null, it.parent_id ? itemMap.get(it.parent_id) ?? null : null, it.name, it.position, o.userId).lastInsertRowid);
     itemMap.set(it.id, nid);
-    for (const v of db.prepare('SELECT column_id, value FROM item_values WHERE item_id = ?').all(it.id) as any[])
-      if (colMap.has(v.column_id)) db.prepare('INSERT INTO item_values (item_id, column_id, value) VALUES (?, ?, ?)').run(nid, colMap.get(v.column_id)!, v.value);
+    for (const v of db.prepare('SELECT v.column_id, v.value, c.type FROM item_values v JOIN columns c ON c.id = v.column_id WHERE v.item_id = ?').all(it.id) as any[])
+      if (colMap.has(v.column_id)) carryCell(db, nid, colMap.get(v.column_id)!, v.value, v.type);
   }
   return id;
 }

@@ -33,3 +33,8 @@ test('the npm scripts people run need no Unix shell', () => {
     for (const c of scripts[n].split('&&')) expect(c.trim(), n).toMatch(/^(node|npm run|esbuild) /);
   }
 });
+
+test('cells are stored in one place only, the one that checks files', () => {
+  const writers = all('src/server').filter(f => /(INSERT[^;]*?INTO|REPLACE[^;]*?INTO|UPDATE)\s+item_values/i.test(fs.readFileSync(f, 'utf8')));
+  expect(writers).toEqual([path.join('src', 'server', 'values.ts')]);
+});

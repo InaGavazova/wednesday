@@ -37,7 +37,7 @@ export function createApp(db: DB) {
   });
 
   app.use(shareRoutes(db)); // public client links, before the /api auth guards
-  app.use('/api', fileRoutes());
+  app.use('/api', fileRoutes(db));
   app.use('/api', authRoutes(db));
   app.use('/api', brandingRoutes(db));
   app.use('/api', workspaceRoutes(db));

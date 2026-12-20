@@ -23,6 +23,7 @@ test('bug panel: add with a picture or a paste, expand one row, reply, change st
   await page.locator('#bugtext').fill('First <b>bug</b> on the calendar');
   await page.locator('#bugfile').setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: PNG });
   await expect(page.locator('#bugpics img')).toHaveCount(1);
+  await expect.poll(() => page.locator('#bugpics img').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(1); // shown before it is sent
   await expect(page.locator('#bugtext')).toHaveValue('First <b>bug</b> on the calendar');
   await page.getByRole('button', { name: 'Add bug' }).click();
   await expect(page.getByTestId('bug-count')).toHaveText(String(n0 + 1));

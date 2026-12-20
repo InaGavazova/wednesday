@@ -2,6 +2,7 @@
 // A register row whose name starts with a number ("1001") creates a project board and an All Payments item.
 import type { DB } from './db.js';
 import { publishingAutos, DEFAULT_LABELS, GANTT_HIDDEN, PROJECT_COLS, PROJECT_VIEWS, TEMPLATES, colSettings, engineType } from './structure.js';
+import { writeCell } from './values.js';
 import { logActivity, copyValues } from './routes/board-engine.js';
 
 export type ProjectMeta = { short: string; pkg: string; ret: boolean; tpl: string; brief: string; folder: string; src_item?: number; payment_item?: number };
@@ -33,7 +34,7 @@ export function createProject(db: DB, o: CreateProject): number {
     .run(ws, folderId(db, o.folder), o.name, pos, JSON.stringify(PROJECT_VIEWS), JSON.stringify(autos), JSON.stringify(meta), o.userId).lastInsertRowid);
   const cols = PROJECT_COLS.map(([t, k, x], i) => ({ t, id: Number(db.prepare('INSERT INTO columns (board_id, title, type, settings, position) VALUES (?, ?, ?, ?, ?)').run(id, t, engineType(k), JSON.stringify(colSettings(k, x)), i).lastInsertRowid), labels: k === 'status' ? Object.keys(x ?? DEFAULT_LABELS) : [] }));
   const col = (t: string) => cols.find(c => c.t === t)!;
-  const setv = (item: number, c: number, v: unknown) => db.prepare('INSERT INTO item_values (item_id, column_id, value) VALUES (?, ?, ?)').run(item, c, JSON.stringify(v));
+  const setv = (item: number, c: number, v: unknown) => writeCell(db, o.userId, item, c, v);
   let k = 0;
   groups.forEach(([gname, color, items], gi) => {
     const gid = Number(db.prepare('INSERT INTO groups (board_id, name, color, position) VALUES (?, ?, ?, ?)').run(id, gname, color, gi).lastInsertRowid);
@@ -88,7 +89,7 @@ export function projectSync(db: DB, itemId: number, userId: number, created = fa
     const seen = db.prepare(`SELECT 1 FROM items i JOIN item_values iv ON iv.item_id = i.id JOIN columns c ON c.id = iv.column_id
       WHERE i.board_id = ? AND c.title = 'Client' AND i.id < ? AND lower(json_extract(iv.value, '$')) = lower(?) LIMIT 1`).get(it.board_id, itemId, client);
     const rc = seen && db.prepare("SELECT id FROM columns WHERE board_id = ? AND title = 'Returning client'").get(it.board_id) as { id: number } | undefined;
-    if (rc) { db.prepare('INSERT OR REPLACE INTO item_values (item_id, column_id, value) VALUES (?, ?, ?)').run(itemId, rc.id, 'true'); row.v['Returning client'] = true; }
+    if (rc) { writeCell(db, userId, itemId, rc.id, true); row.v['Returning client'] = true; }
   }
 
   // "1001 | Something" typed as the name fills the project part until the Project name column has a value
@@ -96,8 +97,8 @@ export function projectSync(db: DB, itemId: number, userId: number, created = fa
   const title = projectTitle(num, client, pname || typed, String(row.v.Package ?? ''));
   const payName = client || num;
   const payProject = (ap: number, item: number, v: string) => {
-    const pc = db.prepare("SELECT id FROM columns WHERE board_id = ? AND title = 'Project'").get(ap) as { id: number } | undefined;
-    if (pc && v) db.prepare('INSERT OR REPLACE INTO item_values (item_id, column_id, value) VALUES (?, ?, ?)').run(item, pc.id, JSON.stringify(v));
+    const pc = db.prepare("SELECT id FROM columns WHERE board_id = ? AND title = 'Project' AND type = 'text'").get(ap) as { id: number } | undefined;
+    if (pc && v) writeCell(db, userId, item, pc.id, v);
   };
 
   let lb = linkedBoard(db, itemId);
@@ -112,7 +113,7 @@ export function projectSync(db: DB, itemId: number, userId: number, created = fa
       const ai = Number(db.prepare('INSERT INTO items (board_id, group_id, name, position, created_by) VALUES (?, ?, ?, ?, ?)').run(ap.id, g.id, payName, pos, userId).lastInsertRowid);
       payProject(ap.id, ai, pname || typed);
       const pp = db.prepare("SELECT id FROM columns WHERE board_id = ? AND type = 'people' LIMIT 1").get(ap.id) as { id: number } | undefined;
-      if (pp) db.prepare('INSERT INTO item_values (item_id, column_id, value) VALUES (?, ?, ?)').run(ai, pp.id, JSON.stringify([userId]));
+      if (pp) writeCell(db, userId, ai, pp.id, [userId]);
       copyValues(db, itemId, it.board_id, ai, ap.id); // the date and people carry over too
       lb.meta.project.payment_item = ai;
       logActivity(db, ap.id, ai, userId, 'automation', { rule: 'New Project Register item creates an All Payments item' });

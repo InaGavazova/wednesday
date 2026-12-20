@@ -1,5 +1,6 @@
 import { createSchedule } from '../schedules.js';
 import { Router } from 'express';
+import { mayAttach } from '../attached.js';
 import type { DB } from '../db.js';
 import type { Request, Response } from 'express';
 import { FailLimiter } from '../limiter.js';
@@ -124,6 +125,7 @@ export function authRoutes(db: DB) {
   // Profile : every person edits their own photo, name, email and settings.
   r.patch('/me', requireUser(), (req, res) => {
     const { name, email, photo, prefs } = req.body ?? {};
+    if (typeof photo === 'string' && !mayAttach(db, req.user!, photo)) return res.status(404).json({ error: 'not found' });
     const id = req.user!.id;
     if (typeof email === 'string' && email.trim() && email.trim() !== req.user!.email) {
       if (!/^[^@\s]+@[^@\s]+$/.test(email.trim())) return res.status(400).json({ error: 'That email does not look right' });

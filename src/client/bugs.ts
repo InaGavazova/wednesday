@@ -13,7 +13,7 @@ const NAMES: Record<Status, string> = { open: _('Open'), progress: _('In progres
 const TABS: (Status | 'all')[] = ['open', 'progress', 'fixed', 'all'];
 
 let open = 0, list: Bug[] = [], tab: Status | 'all' = 'open', row = 0, replying = false, draft = '', sure = false;
-let pics: Pic[] = [], busy = 0;
+let pics: (Pic & { src: string })[] = [], busy = 0;
 
 const $q = <T extends Element = HTMLElement>(s: string) => document.querySelector<T>(s);
 const panel = () => document.getElementById('bugs');
@@ -58,7 +58,7 @@ function draw() {
 }
 function drawPics() {
   const h = $q('#bugpics'); if (!h) return;
-  h.innerHTML = pics.map((f, i) => `<span><img src="${url(f)}" alt="${esc(f.name)}"><button data-bug="unpic" data-v="${i}" aria-label="${_('Remove {name}', { name: esc(f.name) })}">✕</button></span>`).join('') + (busy ? `<small>${_('Uploading…')}</small>` : '');
+  h.innerHTML = pics.map((f, i) => `<span><img src="${f.src}" alt="${esc(f.name)}"><button data-bug="unpic" data-v="${i}" aria-label="${_('Remove {name}', { name: esc(f.name) })}">✕</button></span>`).join('') + (busy ? `<small>${_('Uploading…')}</small>` : '');
   $q<HTMLButtonElement>('[data-bug=add]')!.disabled = busy > 0;
 }
 async function reload() { list = (await api<{ bugs: Bug[] }>('GET', '/api/bugs')).bugs; draw(); }
@@ -88,7 +88,7 @@ async function addPics(files: File[]) {
     if (!ext || pics.length + busy >= 5) { toast(_('Only pictures can be added, up to 5')); continue; }
     busy++; drawPics();
     const name = /\.(png|jpe?g|gif|webp)$/i.test(f.name) ? f.name : `picture.${ext}`;
-    try { const u = await upload(new File([f], name, { type: f.type })); pics.push({ id: u.id, name: u.name }); } catch (e: any) { toast(e.message); }
+    try { const u = await upload(new File([f], name, { type: f.type })); pics.push({ id: u.id, name: u.name, src: URL.createObjectURL(f) }); } catch (e: any) { toast(e.message); }
     busy--; drawPics();
   }
 }

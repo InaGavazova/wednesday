@@ -1,5 +1,6 @@
 // Optional example content, offered on the first-run page. Every name below is made up.
 import { localDay } from './day.js';
+import { writeCell } from './values.js';
 import type { DB } from './db.js';
 import { createProject, projectSync } from './projects.js';
 
@@ -17,7 +18,7 @@ function addRow(db: DB, key: string, group: number, name: string, cells: Record<
     if (!c) continue;
     const st = JSON.parse(c.settings);
     const value = c.type === 'status' ? st.labels.find((l: any) => l.label === v)?.id : c.type === 'dropdown' ? [st.options.find((o: any) => o.label === v)?.id] : v;
-    if (value != null) db.prepare('INSERT INTO item_values (item_id, column_id, value) VALUES (?, ?, ?)').run(id, c.id, JSON.stringify(value));
+    if (value != null) writeCell(db, userId, id, c.id, value);
   }
   return id;
 }

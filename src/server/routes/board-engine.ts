@@ -1,3 +1,4 @@
+import { carryCell, writeCell } from '../values.js';
 import { localDay } from '../day.js';
 import crypto from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
@@ -246,7 +247,7 @@ export function boardEngineRoutes(db: DB) {
     }
     if (typeof type === 'string') {
       if (!(COLUMN_TYPES as readonly string[]).includes(type)) return res.status(400).json({ error: 'unknown column type' });
-      changeColumnType(db, id, type);
+      changeColumnType(db, id, type, req.user!.id);
     }
     if (ns) db.prepare('UPDATE columns SET settings = ? WHERE id = ?').run(JSON.stringify(ns), id);
     if (typeof position === 'number') db.prepare('UPDATE columns SET position = ? WHERE id = ?').run(position, id);
@@ -284,18 +285,18 @@ export function boardEngineRoutes(db: DB) {
     logActivity(db, id, itemId, req.user!.id, 'item_created', { name });
     // checkbox columns with a default (e.g. "Show in Gantt" is on for new rows)
     for (const c of db.prepare("SELECT id, settings FROM columns WHERE board_id = ? AND type = 'checkbox'").all(id) as { id: number; settings: string }[])
-      if (JSON.parse(c.settings).default) db.prepare('INSERT INTO item_values (item_id, column_id, value) VALUES (?, ?, ?)').run(itemId, c.id, 'true');
+      if (JSON.parse(c.settings).default) writeCell(db, req.user!.id, itemId, c.id, true);
     // initial values sent by the client (e.g. a date when adding from the calendar)
     const init = req.body?.values;
     if (init && typeof init === 'object') for (const [cid, v] of Object.entries(init)) {
       const col = db.prepare('SELECT * FROM columns WHERE id = ? AND board_id = ?').get(Number(cid), id) as any;
       if (!col) continue;
-      try { const nv = normaliseValue(col.type, JSON.parse(col.settings), v); if (nv !== null && !((col.type === 'board_relation' || col.type === 'dependency') && relProblem(req, col, itemId, nv))) db.prepare('INSERT OR REPLACE INTO item_values (item_id, column_id, value) VALUES (?, ?, ?)').run(itemId, col.id, JSON.stringify(nv)); } catch { /* skip bad value */ }
+      try { const nv = normaliseValue(col.type, JSON.parse(col.settings), v); if (nv !== null && !((col.type === 'board_relation' || col.type === 'dependency') && relProblem(req, col, itemId, nv))) writeCell(db, req.user!.id, itemId, col.id, nv); } catch { /* skip bad value */ }
     }
     // a new item belongs to whoever adds it: the first owner-like people column, unless somebody was given
     if (!parentId) {
       const oc = db.prepare("SELECT id FROM columns WHERE board_id = ? AND type = 'people' AND is_subitem = 0 AND title IN ('Task owner', 'Owner', 'Person', 'People') ORDER BY CASE title WHEN 'Task owner' THEN 0 WHEN 'Owner' THEN 1 ELSE 2 END, position LIMIT 1").get(id) as { id: number } | undefined;
-      if (oc) db.prepare('INSERT OR IGNORE INTO item_values (item_id, column_id, value) VALUES (?, ?, ?)').run(itemId, oc.id, JSON.stringify([req.user!.id]));
+      if (oc) writeCell(db, req.user!.id, itemId, oc.id, [req.user!.id], 'keep');
     }
     if (!parentId) onCreate(db, id, itemId, req.user!.id);
     const ps = parentId ? {} : projectSync(db, itemId, req.user!.id, true);
@@ -378,7 +379,7 @@ export function boardEngineRoutes(db: DB) {
     }
     const old = db.prepare('SELECT value FROM item_values WHERE item_id = ? AND column_id = ?').get(id, colId) as { value: string } | undefined;
     if (v === null) db.prepare('DELETE FROM item_values WHERE item_id = ? AND column_id = ?').run(id, colId);
-    else db.prepare('INSERT INTO item_values (item_id, column_id, value) VALUES (?, ?, ?) ON CONFLICT(item_id, column_id) DO UPDATE SET value = excluded.value').run(id, colId, JSON.stringify(v));
+    else if (!writeCell(db, req.user!.id, id, colId, v)) return res.status(404).json({ error: 'not found' });
     db.prepare("UPDATE items SET updated_at = datetime('now') WHERE id = ?").run(id);
     logActivity(db, item.board_id, id, req.user!.id, 'value_changed', { column: col.title, from: old ? JSON.parse(old.value) : null, to: v });
     if (col.type === 'people' && Array.isArray(v)) {
@@ -411,7 +412,7 @@ export function boardEngineRoutes(db: DB) {
     const r = await usdRate(db, day > td ? td : day);
     if (!r) return 'no_rate';
     const eur = usdToEur(Number(JSON.parse(g.value)), r.rate);
-    db.prepare('INSERT INTO item_values (item_id, column_id, value) VALUES (?, ?, ?) ON CONFLICT(item_id, column_id) DO UPDATE SET value = excluded.value').run(itemId, net.id, JSON.stringify(eur));
+    writeCell(db, userId, itemId, net.id, eur);
     logActivity(db, boardId, itemId, userId, 'automation', { rule: `USD to EUR at the ECB rate of ${r.date} (${r.rate}), rounded down`, to: eur });
     return true;
   }
@@ -424,7 +425,7 @@ export function boardEngineRoutes(db: DB) {
     if (!need(req, res, item.board_id, 'edit')) return;
     const st = db.prepare("SELECT id, settings FROM columns WHERE board_id = ? AND type = 'status' AND is_subitem = 0 ORDER BY position LIMIT 1").get(item.board_id) as { id: number; settings: string } | undefined;
     const done = st && JSON.parse(st.settings).labels?.find((l: any) => l.label === 'Done');
-    if (st && done) db.prepare('INSERT OR REPLACE INTO item_values (item_id, column_id, value) VALUES (?, ?, ?)').run(id, st.id, JSON.stringify(done.id));
+    if (st && done) writeCell(db, req.user!.id, id, st.id, done.id);
     db.prepare("UPDATE items SET archived = 1, updated_at = datetime('now') WHERE id = ?").run(id);
     logActivity(db, item.board_id, id, req.user!.id, 'done_archived', {});
     res.json({ ok: true });
@@ -456,7 +457,7 @@ export function boardEngineRoutes(db: DB) {
     // same defaults as a new row: Show in Gantt, owner
     for (const nid of [a, b]) {
       for (const c of db.prepare("SELECT id, settings FROM columns WHERE board_id = ? AND type = 'checkbox' AND is_subitem = 0").all(it.board_id) as { id: number; settings: string }[])
-        if (JSON.parse(c.settings).default) db.prepare('INSERT OR IGNORE INTO item_values (item_id, column_id, value) VALUES (?, ?, ?)').run(nid, c.id, 'true');
+        if (JSON.parse(c.settings).default) writeCell(db, req.user!.id, nid, c.id, true, 'keep');
       onCreate(db, it.board_id, nid, req.user!.id);
     }
     logActivity(db, it.board_id, a, req.user!.id, 'created', { name, version_of: base });
@@ -503,7 +504,7 @@ function renameColumnRefs(db: DB, boardId: number, from: string, to: string) {
 }
 
 /** "Change column type": convert values that can be carried over, drop the rest. */
-export function changeColumnType(db: DB, colId: number, to: string) {
+export function changeColumnType(db: DB, colId: number, to: string, userId: number) {
   const col = db.prepare('SELECT * FROM columns WHERE id = ?').get(colId) as any;
   if (col.type === to) return;
   const from = col.type, oldSettings = JSON.parse(col.settings);
@@ -525,32 +526,36 @@ export function changeColumnType(db: DB, colId: number, to: string) {
     if (to === 'status') settings = { labels: labels.size ? [...labels].map(([label, id]) => ({ id, label, color: GROUP_COLORS[id % GROUP_COLORS.length] })) : defaultSettings('status').labels };
     else settings = { options: [...labels].map(([label, id]) => ({ id, label })) };
   }
-  db.prepare('UPDATE columns SET type = ?, settings = ? WHERE id = ?').run(to, JSON.stringify(settings), colId);
-  for (const r of vals) {
-    const t = asText(JSON.parse(r.value));
-    let nv: any = null;
-    if (t != null) {
-      if (to === 'text' || to === 'long_text' || to === 'email') nv = t;
-      else if (to === 'numbers') { const n = parseFloat(t.replace(/[^0-9.\-]/g, '')); nv = Number.isFinite(n) ? n : null; }
-      else if (to === 'status') nv = labels.get(t) ?? null;
-      else if (to === 'dropdown') nv = t.split(', ').map(x => labels.get(x)).filter(x => x != null);
-      else if (to === 'date') nv = /^\d{4}-\d{2}-\d{2}/.test(t) ? t.slice(0, 10) : null;
-      else if (to === 'link') nv = /^https?:/.test(t) ? { url: t, text: '' } : null;
-      else if (to === 'checkbox') nv = true;
+  db.exec('SAVEPOINT column_type');
+  try {
+    // the old values go first: as cells of the new type they would already count as places where a file is attached
+    db.prepare('DELETE FROM item_values WHERE column_id = ?').run(colId);
+    db.prepare('UPDATE columns SET type = ?, settings = ? WHERE id = ?').run(to, JSON.stringify(settings), colId);
+    for (const r of vals) {
+      const t = asText(JSON.parse(r.value));
+      let nv: any = null;
+      if (t != null) {
+        if (to === 'text' || to === 'long_text' || to === 'email') nv = t;
+        else if (to === 'numbers') { const n = parseFloat(t.replace(/[^0-9.\-]/g, '')); nv = Number.isFinite(n) ? n : null; }
+        else if (to === 'status') nv = labels.get(t) ?? null;
+        else if (to === 'dropdown') nv = t.split(', ').map(x => labels.get(x)).filter(x => x != null);
+        else if (to === 'date') nv = /^\d{4}-\d{2}-\d{2}/.test(t) ? t.slice(0, 10) : null;
+        else if (to === 'link') nv = /^https?:/.test(t) ? { url: t, text: '' } : null;
+        else if (to === 'checkbox') nv = true;
+      }
+      if (nv != null && !(Array.isArray(nv) && !nv.length)) writeCell(db, userId, r.item_id, colId, nv);
     }
-    if (nv == null || (Array.isArray(nv) && !nv.length)) db.prepare('DELETE FROM item_values WHERE item_id = ? AND column_id = ?').run(r.item_id, colId);
-    else db.prepare('UPDATE item_values SET value = ? WHERE item_id = ? AND column_id = ?').run(JSON.stringify(nv), r.item_id, colId);
-  }
+  } catch (e) { db.exec('ROLLBACK TO column_type'); throw e; } finally { db.exec('RELEASE column_type'); }
 }
 
 // Undo for moves and automations. Before the action the item (with its subitems and values) is
 // snapshotted; the items an automation creates are remembered. Undo puts everything back. Kept 10 minutes.
-type Snap = { row: any; values: { column_id: number; value: string }[] };
+type Snap = { row: any; values: { column_id: number; value: string; type?: string }[] };
 // Undo must survive a server restart and bring back deleted items, so the snapshot (whole rows) lives in the DB
 const undoTable = (db: DB) => db.exec('CREATE TABLE IF NOT EXISTS undo_log (tok TEXT PRIMARY KEY, at INTEGER NOT NULL, user_id INTEGER NOT NULL, data TEXT NOT NULL)');
 export function undoBegin(db: DB, itemId: number) {
   const ids = [itemId, ...(db.prepare('SELECT id FROM items WHERE parent_id = ?').all(itemId) as { id: number }[]).map(r => r.id)];
-  const snaps = ids.map(id => ({ row: db.prepare('SELECT * FROM items WHERE id = ?').get(id), values: db.prepare('SELECT column_id, value FROM item_values WHERE item_id = ?').all(id) as any[] }));
+  const snaps = ids.map(id => ({ row: db.prepare('SELECT * FROM items WHERE id = ?').get(id), values: db.prepare('SELECT v.column_id, v.value, c.type FROM item_values v JOIN columns c ON c.id = v.column_id WHERE v.item_id = ?').all(id) as any[] }));
   const maxId = (db.prepare('SELECT COALESCE(MAX(id), 0) AS m FROM items').get() as { m: number }).m;
   return { snaps, maxId };
 }
@@ -583,7 +588,8 @@ function undoRun(db: DB, tok: string, user: number) {
       db.prepare(`INSERT INTO items (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`).run(...keys.map(k => r[k]));
     }
     db.prepare('DELETE FROM item_values WHERE item_id = ?').run(r.id);
-    for (const v of s.values) if (db.prepare('SELECT 1 FROM columns WHERE id = ?').get(v.column_id)) db.prepare('INSERT OR IGNORE INTO item_values (item_id, column_id, value) VALUES (?, ?, ?)').run(r.id, v.column_id, v.value);
+    // a column that has another type by now does not get its old value back
+    for (const v of s.values) if (db.prepare('SELECT 1 FROM columns WHERE id = ? AND type = ?').get(v.column_id, v.type ?? '')) carryCell(db, r.id, v.column_id, v.value, v.type, 'keep');
   }
   return u.snaps[0]?.row as { id: number; board_id: number; name: string } | undefined;
 }
@@ -624,8 +630,8 @@ export function colMap(db: DB, from: number, to: number) {
     if (!hit) { hit = { ...l, id: Math.max(-1, ...list.map(x => x.id)) + 1 }; st[key] = [...list, hit]; t.settings = JSON.stringify(st); db.prepare('UPDATE columns SET settings = ? WHERE id = ?').run(t.settings, t.id); }
     return hit.id;
   };
-  /** the value for the target column, or null when it cannot be carried */
-  const conv = (fcId: number, value: string, add = true): [number, string] | null => {
+  /** the target column, its value and the type it came from, or null when it cannot be carried */
+  const conv = (fcId: number, value: string, add = true): [number, string, string] | null => {
     const t = map.get(fcId), fc = fromCols.find(c => c.id === fcId);
     if (!t || !fc) return null;
     let raw = JSON.parse(value);
@@ -638,7 +644,7 @@ export function colMap(db: DB, from: number, to: number) {
     }
     if (fc.type === 'timeline' && t.type === 'date') raw = raw?.from ?? null;
     if (fc.type === 'date' && t.type === 'timeline') raw = raw ? { from: raw, to: raw } : null;
-    return raw == null ? null : [t.id, JSON.stringify(raw)];
+    return raw == null ? null : [t.id, JSON.stringify(raw), fc.type];
   };
   return { map, fromCols, toCols, conv };
 }
@@ -648,7 +654,7 @@ export function copyValues(db: DB, fromItem: number, fromBoard: number, toItem: 
   const { conv } = colMap(db, fromBoard, toBoard);
   for (const v of db.prepare('SELECT column_id, value FROM item_values WHERE item_id = ?').all(fromItem) as { column_id: number; value: string }[]) {
     const out = conv(v.column_id, v.value, false); // a copy never adds labels to the other board
-    if (out) db.prepare('INSERT OR IGNORE INTO item_values (item_id, column_id, value) VALUES (?, ?, ?)').run(toItem, out[0], out[1]);
+    if (out) carryCell(db, toItem, out[0], out[1], out[2], 'keep');
   }
 }
 
@@ -661,7 +667,7 @@ export function moveItemToBoard(db: DB, itemId: number, from: number, to: number
     db.prepare('DELETE FROM item_values WHERE item_id = ?').run(iid);
     for (const v of vals) {
       const out = conv(v.column_id, v.value);
-      if (out) db.prepare('INSERT OR REPLACE INTO item_values (item_id, column_id, value) VALUES (?, ?, ?)').run(iid, out[0], out[1]);
+      if (out) carryCell(db, iid, out[0], out[1], out[2]);
     }
     db.prepare('UPDATE items SET board_id = ? WHERE id = ?').run(to, iid);
   }

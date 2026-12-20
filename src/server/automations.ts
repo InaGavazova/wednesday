@@ -2,6 +2,7 @@
 // Runs on the server so every client and every agent gets the same behaviour.
 import { localDay } from './day.js';
 import type { DB } from './db.js';
+import { writeCell } from './values.js';
 import { logActivity, moveItemToBoard, copyValues } from './routes/board-engine.js';
 import { notify } from './routes/updates.js';
 
@@ -79,7 +80,7 @@ function act(db: DB, a: Auto, itemId: number, boardId: number, userId: number, o
     else if (c.type === 'people') v = a.users?.length ? a.users : null;
     else v = a.tval ?? null;
     if (v === null) db.prepare('DELETE FROM item_values WHERE item_id = ? AND column_id = ?').run(itemId, c.id);
-    else db.prepare('INSERT INTO item_values (item_id, column_id, value) VALUES (?, ?, ?) ON CONFLICT(item_id, column_id) DO UPDATE SET value = excluded.value').run(itemId, c.id, JSON.stringify(v));
+    else writeCell(db, userId, itemId, c.id, v);
     if (c.type === 'people') for (const u of a.users ?? []) notify(db, { to: u, from: userId, kind: 'assigned', boardId, itemId, text: `Automation assigned you to "${item.name}"` });
     logActivity(db, boardId, itemId, userId, 'automation', { rule: a.s });
   } else if (a.act === 'group' && a.tgrp) {
@@ -141,14 +142,14 @@ export function onCreate(db: DB, boardId: number, itemId: number, userId: number
       if (a.act === 'set' && ['Task owner', 'Owner', 'Person', 'People'].includes(a.tcol ?? '')) {
         const c = db.prepare("SELECT id FROM columns WHERE board_id = ? AND title = ? AND type = 'people' AND is_subitem = 0").get(boardId, String(a.tcol)) as { id: number } | undefined;
         const cur = c && db.prepare('SELECT value FROM item_values WHERE item_id = ? AND column_id = ?').get(itemId, c.id) as { value: string } | undefined;
-        if (c && cur) db.prepare('UPDATE item_values SET value = ? WHERE item_id = ? AND column_id = ?').run(JSON.stringify([...new Set([userId, ...(JSON.parse(cur.value) as number[])])]), itemId, c.id);
+        if (c && cur) writeCell(db, userId, itemId, c.id, [...new Set([userId, ...(JSON.parse(cur.value) as number[])])]);
       }
       continue;
     }
     if (!a.live || a.on !== 'create' || !a.col) continue;
     // built-in "assign creator" rule; people given while creating the item win
     const c = db.prepare("SELECT id FROM columns WHERE board_id = ? AND title = ? AND type = 'people'").get(boardId, a.col) as { id: number } | undefined;
-    if (c) db.prepare('INSERT OR IGNORE INTO item_values (item_id, column_id, value) VALUES (?, ?, ?)').run(itemId, c.id, JSON.stringify([userId]));
+    if (c) writeCell(db, userId, itemId, c.id, [userId], 'keep');
   }
   return out;
 }

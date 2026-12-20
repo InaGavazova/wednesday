@@ -72,9 +72,11 @@ test('colours, units, labels and filters cannot carry code into a page', async (
 });
 
 test('uploaded files: only known types open in the browser', async ({ baseURL }) => {
-  const m = await member(baseURL!);
+  const { m, F } = await membersBoard(baseURL!, 'File types');
+  const item = (await (await m.post(`/api/boards/${F.board.id}/items`, { data: { name: 'Files', group_id: F.groups[0].id } })).json()).id;
   const open = async (name: string) => {
     const { url } = await (await m.post('/api/uploads', { data: Buffer.from('<html xmlns="http://www.w3.org/1999/xhtml"><script>alert(1)</script></html>'), headers: { 'x-filename': name, 'content-type': 'application/octet-stream' } })).json();
+    await m.post(`/api/items/${item}/updates`, { data: { body: `[[file:${url.split('/').pop()}|${name}]]` } });
     const h = (await m.get(url)).headers();
     return [h['content-disposition'].split(';')[0], h['content-type'], h['x-content-type-options']];
   };
@@ -176,9 +178,11 @@ test('a port that is taken gives a clear message', async ({ baseURL }) => {
 
 test('in a container: the setup link has the public address, one proxy is trusted by number, a stop is clean', async ({ baseURL }) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wed-box-')), port = Number(new URL(baseURL!).port) + 1, file = path.join(dir, 't.db');
+  const started: ReturnType<typeof spawn>[] = [];
   const run = async (extra: Record<string, string>) => {
     const env: NodeJS.ProcessEnv = { ...process.env, COOKIE_SECURE: '', SETUP_CODE: '', ...extra, DB_FILE: file, UPLOAD_DIR: path.join(dir, 'up'), PORT: String(port), HOST: '0.0.0.0' };
     const p = spawn(process.execPath, ['--import', 'tsx', 'src/server/index.ts'], { env });
+    started.push(p);
     let log = ''; p.stdout.on('data', d => { log += d; });
     await expect.poll(() => log, { timeout: 20_000 }).toContain('Wednesday is running on');
     return { log: () => log, stop: async () => { const t = Date.now(), end = new Promise(r => p.on('close', r)); p.kill('SIGTERM'); return { code: await end, ms: Date.now() - t }; } };
@@ -198,13 +202,13 @@ test('in a container: the setup link has the public address, one proxy is truste
   };
   try {
     const first = await run({ SEED_TEST_USERS: '', PUBLIC_URL: 'http://127.0.0.1:4100/' });
-    expect(first.log()).toContain('http://127.0.0.1:4100/#setup=');
+    await expect.poll(first.log).toContain('http://127.0.0.1:4100/#setup=');
     expect((await first.stop()).code).toBe(0);
     expect(fs.existsSync(file + '-wal')).toBe(false); // the database was closed properly
     expect(await statuses('1')).toMatchObject({ same: 429, other: 200, secure: true });
     // nobody trusted: the made-up address and https are ignored, so everyone counts as one visitor
     expect(await statuses('0')).toMatchObject({ same: 429, other: 429, secure: false });
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { for (const p of started) p.kill(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('TZ decides which day is today, also when it is another day in UTC', async ({ baseURL }) => {
@@ -237,4 +241,194 @@ test('TZ decides which day is today, also when it is another day in UTC', async 
     const chart = await (await a.get(share.url + '/chart')).text();
     expect(chart).toContain('class="tdl" style="left:35px"');
   } finally { p.kill(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('an uploaded file opens only for people who can see where it is attached', async ({ baseURL }) => {
+  const a = await apiAs(baseURL!), m = await member(baseURL!);
+  const up = async (c: typeof a, name = 'a.txt') => (await (await c.post('/api/uploads', { data: Buffer.from('secret'), headers: { 'x-filename': name, 'content-type': 'application/octet-stream' } })).json()) as { id: string; url: string };
+  const see = async (c: typeof a, f: { url: string }) => (await c.get(f.url)).status();
+  const board = async (ws: string, name: string) => {
+    const F = await full(a, await newBoard(a, ws, name));
+    const { id: item } = await (await a.post(`/api/boards/${F.board.id}/items`, { data: { name: 'Row', group_id: F.groups[0].id } })).json();
+    const col = async (type: string) => (await (await a.post(`/api/boards/${F.board.id}/columns`, { data: { type, title: type } })).json()).id as number;
+    return { id: F.board.id as number, group: F.groups[0].id as number, item: item as number, file: await col('file'), link: await col('link') };
+  };
+  const hidden = await board('finance', 'Hidden files'), open = await board('team', 'Open files');
+  expect((await m.get(`/api/boards/${hidden.id}/full`)).status()).toBe(403);
+  const say = (c: typeof a, item: number, f: { id: string }) => c.post(`/api/items/${item}/updates`, { data: { body: `Look [[file:${f.id}|a.txt]]` } });
+  const cell = (c: typeof a, item: number, col: number, value: unknown) => c.put(`/api/items/${item}/values/${col}`, { data: { value } });
+
+  // not attached anywhere: nobody, not even the person who sent it
+  const loose = await up(m);
+  expect([await see(m, loose), await see(a, loose)]).toEqual([404, 404]);
+
+  // in an update, a file column and a link column: whoever sees the board
+  const inUpdate = await up(a), inFile = await up(a), inLink = await up(a);
+  await say(a, hidden.item, inUpdate);
+  await cell(a, hidden.item, hidden.file, [{ name: 'a', url: inFile.url + '?n=a.txt' }]);
+  await cell(a, hidden.item, hidden.link, { url: inLink.url, text: 'a' });
+  for (const f of [inUpdate, inFile, inLink]) expect([await see(a, f), await see(m, f)]).toEqual([200, 404]);
+  const shared = await up(m);
+  expect((await say(m, open.item, shared)).status()).toBe(200);
+  expect([await see(a, shared), await see(m, shared)]).toEqual([200, 200]);
+
+  // knowing the address is not enough: it cannot be attached to a place of one's own
+  const png = await up(a, 'x.png');
+  await say(a, hidden.item, png);
+  expect((await say(m, open.item, png)).status()).toBe(404);
+  expect((await m.post(`/api/items/${open.item}/updates`, { data: { body: `x ${baseURL}${png.url}zz` } })).status()).toBe(404);
+  expect((await cell(m, open.item, open.file, [{ name: 'x', url: png.url }])).status()).toBe(404);
+  expect((await cell(m, open.item, open.link, { url: png.url, text: 'x' })).status()).toBe(404);
+  await m.post(`/api/boards/${open.id}/items`, { data: { name: 'Sly', group_id: open.group, values: { [open.file]: [{ name: 'x', url: png.url }] } } });
+  expect((await m.post('/api/bugs', { data: { text: 'x', files: [{ id: png.id, name: 'x' }] } })).status()).toBe(404);
+  expect((await m.patch('/api/me', { data: { photo: png.id } })).status()).toBe(404);
+  const stem = png.id.slice(0, 32);
+  for (const t of ['x\b' + stem, 'x\f' + stem, 'x\u0001' + stem, 'abc' + stem, stem + 'abc', 'a'.repeat(40) + stem + '0'.repeat(40), '\\u00' + stem]) {
+    expect((await say(m, open.item, { id: t })).status(), JSON.stringify(t)).toBe(404);
+    expect((await m.post(`/api/items/${open.item}/updates`, { data: { body: t } })).status(), JSON.stringify(t)).toBe(404);
+    expect((await cell(m, open.item, open.file, [{ name: t, url: 'https://example.com' }])).status(), JSON.stringify(t)).toBe(404);
+    expect((await cell(m, open.item, open.link, { url: 'https://example.com', text: t })).status(), JSON.stringify(t)).toBe(404);
+  }
+  // not by changing the type of a column either: its labels become links
+  const { id: st } = await (await m.post(`/api/boards/${open.id}/columns`, { data: { type: 'status', title: 'Sly', settings: {} } })).json();
+  await m.patch(`/api/columns/${st}`, { data: { settings: { labels: [{ id: 1, label: `https://example.com/${stem}`, color: '#579BFC' }, { id: 2, label: 'https://example.com/fine', color: '#579BFC' }] } } });
+  const { id: row2 } = await (await m.post(`/api/boards/${open.id}/items`, { data: { name: 'Fine', group_id: open.group } })).json();
+  expect((await cell(m, open.item, st, 1)).status()).toBe(200);
+  expect((await cell(m, row2, st, 2)).status()).toBe(200);
+  expect((await m.patch(`/api/columns/${st}`, { data: { type: 'link' } })).status()).toBe(200);
+  const rows = (await full(m, open.id)).items;
+  expect(rows.find((i: any) => i.id === row2).values[st]).toEqual({ url: 'https://example.com/fine', text: '' });
+  expect(rows.find((i: any) => i.id === open.item).values[st]).toBeUndefined();
+  expect([await see(a, png), await see(m, png)]).toEqual([200, 404]);
+
+  // a second place, on a board the member sees, opens it
+  await say(a, open.item, png);
+  expect(await see(m, png)).toBe(200);
+
+  // bug pictures and profile photos: everyone who is logged in, and nobody else
+  const bug = await up(m, 'b.png'), face = await up(a, 'c.png'), before = (await (await a.get('/api/me')).json()).user.photo;
+  await m.post('/api/bugs', { data: { text: 'With a picture', files: [{ id: bug.id, name: 'b.png' }] } });
+  await a.patch('/api/me', { data: { photo: face.id } });
+  for (const f of [bug, face]) expect([await see(a, f), await see(m, f), await see(await pwRequest.newContext({ baseURL }), f)]).toEqual([200, 200, 401]);
+  await a.patch('/api/me', { data: { photo: before } });
+  expect(await see(m, face)).toBe(404);
+
+  // the attachment is gone: so is the file
+  const ups = (await (await m.get(`/api/items/${open.item}/updates`)).json()).updates;
+  await m.delete(`/api/updates/${ups.find((u: any) => u.body.includes(shared.id)).id}`);
+  expect(await see(m, shared)).toBe(404);
+});
+
+test('errors: a short general answer, the details only in the log', async ({ baseURL }) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wed-err-')), port = Number(new URL(baseURL!).port) + 1, file = path.join(dir, 't.db');
+  const env: NodeJS.ProcessEnv = { ...process.env, SEED_TEST_USERS: '1', COOKIE_SECURE: '0', DB_FILE: file, UPLOAD_DIR: path.join(dir, 'up'), PORT: String(port), HOST: '127.0.0.1' };
+  delete env.NODE_ENV; // Express shows stack traces outside production by itself
+  const p = spawn(process.execPath, ['--import', 'tsx', 'src/server/index.ts'], { env });
+  try {
+    let out = '', err = ''; p.stdout.on('data', d => { out += d; }); p.stderr.on('data', d => { err += d; });
+    await expect.poll(() => out, { timeout: 20_000 }).toContain('Wednesday is running on');
+    const c = await pwRequest.newContext({ baseURL: `http://127.0.0.1:${port}` });
+    for (const data of ['{"email":', '[1', 'nonsense']) {
+      const r = await c.post('/api/login', { data: Buffer.from(data), headers: { 'content-type': 'application/json' } });
+      expect([r.status(), await r.json()], data).toEqual([400, { error: 'The request could not be read' }]);
+    }
+    const a = await apiAs(`http://127.0.0.1:${port}`);
+    const db = new DatabaseSync(file); db.exec('PRAGMA foreign_keys = OFF; DROP TABLE bugs'); db.close();
+    const r = await a.get('/api/bugs/count');
+    expect([r.status(), await r.json()]).toEqual([500, { error: 'Something went wrong on the server' }]);
+    await expect.poll(() => err).toContain('no such table: bugs');
+    expect(err).toContain('bugs.ts'); // the stack trace is in the log
+  } finally { p.kill(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test.describe('text that the server itself turns into a cell does not open a file', () => {
+  type Api = Awaited<ReturnType<typeof apiAs>>;
+  let dir: string, url: string, p: ReturnType<typeof spawn>, a: Api, m: Api, file: string, address: string;
+  const see = async (c: Api) => (await c.get(`/api/files/${file}`)).status();
+  const column = async (board: number, type: string, title: string, settings = {}) => (await (await m.post(`/api/boards/${board}/columns`, { data: { type, title, settings } })).json()).id as number;
+  const item = async (c: Api, board: number, group: number, name: string) => (await (await c.post(`/api/boards/${board}/items`, { data: { name, group_id: group } })).json()).id as number;
+  const set = (c: Api, id: number, col: number, value: unknown) => c.put(`/api/items/${id}/values/${col}`, { data: { value } });
+  const turn = async (col: number, type: string) => expect((await m.patch(`/api/columns/${col}`, { data: { type } })).status()).toBe(200);
+  const cellOf = async (board: number, id: number, col: number) => (await full(a, board)).items.find((i: any) => i.id === id)?.values[col];
+
+  test.beforeAll(async ({ baseURL }) => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wed-cell-'));
+    const port = Number(new URL(baseURL!).port) + 1;
+    url = `http://127.0.0.1:${port}`;
+    p = spawn(process.execPath, ['--import', 'tsx', 'src/server/index.ts'], { env: { ...process.env, SEED_TEST_USERS: '1', COOKIE_SECURE: '0', DB_FILE: path.join(dir, 't.db'), UPLOAD_DIR: path.join(dir, 'up'), PORT: String(port), HOST: '127.0.0.1' } });
+    let log = ''; p.stdout!.on('data', d => { log += d; });
+    await expect.poll(() => log, { timeout: 20_000 }).toContain('Wednesday is running on');
+    a = await apiAs(url); m = await member(url);
+  });
+  test.afterAll(() => { p.kill(); fs.rmSync(dir, { recursive: true, force: true }); });
+  test.beforeEach(async () => { // a file on a board that the member cannot see
+    const hidden = await full(a, await newBoard(a, 'finance', 'Hidden'));
+    file = (await (await a.post('/api/uploads', { data: Buffer.from('secret'), headers: { 'x-filename': 'a.txt', 'content-type': 'application/octet-stream' } })).json()).id;
+    address = `https://example.com/${file.slice(0, 32)}`;
+    const row = await item(a, hidden.board.id, hidden.groups[0].id, 'Row');
+    await a.post(`/api/items/${row}/updates`, { data: { body: `[[file:${file}|a.txt]]` } });
+    expect([await see(a), await see(m)]).toEqual([200, 404]);
+  });
+
+  test('a label that becomes text and then a link', async () => {
+    const F = await full(a, await newBoard(a, 'team', 'Types')), id = await item(m, F.board.id, F.groups[0].id, 'Row'), fine = await item(m, F.board.id, F.groups[0].id, 'Fine');
+    for (const [type, settings, v] of [
+      ['status', { labels: [{ id: 1, label: address, color: '#579BFC' }, { id: 2, label: 'https://example.com/fine', color: '#579BFC' }] }, (n: number) => n],
+      ['dropdown', { options: [{ id: 1, label: address }, { id: 2, label: 'https://example.com/fine' }] }, (n: number) => [n]]] as const) {
+      for (const steps of [['link'], ['text', 'link'], ['long_text', 'text', 'link']]) {
+        const col = await column(F.board.id, type, type, settings);
+        expect((await set(m, id, col, v(1))).status()).toBe(200);
+        expect((await set(m, fine, col, v(2))).status()).toBe(200);
+        for (const s of steps) await turn(col, s);
+        expect(await see(m), `${type} > ${steps.join(' > ')}`).toBe(404);
+        expect(await cellOf(F.board.id, id, col)).toBeUndefined();
+        expect(await cellOf(F.board.id, fine, col)).toEqual({ url: 'https://example.com/fine', text: '' });
+        await m.delete(`/api/columns/${col}`);
+      }
+    }
+  });
+
+  test('undo after the column got another type', async () => {
+    const F = await full(a, await newBoard(a, 'team', 'Undo')), id = await item(m, F.board.id, F.groups[0].id, 'Row');
+    const { id: g2 } = await (await m.post(`/api/boards/${F.board.id}/groups`, { data: { name: 'Second' } })).json();
+    const col = await column(F.board.id, 'status', 'Sly', { labels: [{ id: 1, label: address, color: '#579BFC' }] });
+    await set(m, id, col, 1);
+    await turn(col, 'text');
+    const { undo } = await (await m.patch(`/api/items/${id}`, { data: { group_id: g2 } })).json();
+    expect(undo).toBeTruthy();
+    await set(m, id, col, null);
+    await turn(col, 'link');
+    expect((await m.post(`/api/undo/${undo}`)).status()).toBe(200);
+    expect(await see(m)).toBe(404);
+    expect(await cellOf(F.board.id, id, col)).toBeUndefined();
+  });
+
+  test('the name of a register row on its way to All Payments', async () => {
+    const me = await userId(a, 'member@test.local'), reg = await boardByKey(a, 'register'), pay = await boardByKey(a, 'allpay');
+    for (const b of [reg, pay]) await a.put('/api/permissions', { data: { user_id: me, workspace_id: b.workspace_id, board_id: b.id, level: 'edit' } });
+    const R = await full(m, reg.id), P0 = await full(m, pay.id), col = P0.columns.find((c: any) => c.title === 'Project').id;
+    await item(m, reg.id, R.groups[0].id, '7000 | Usual name');
+    expect((await full(m, pay.id)).items.some((i: any) => i.values[col] === 'Usual name')).toBe(true);
+    await turn(col, 'link');
+    const row = await item(m, reg.id, R.groups[0].id, `7001 | ${address}`);
+    expect(await see(m)).toBe(404);
+    await set(m, row, R.columns.find((c: any) => c.title === 'Project name').id, address);
+    expect(await see(m)).toBe(404);
+  });
+
+  test('a file people may see stays when its row moves, comes back or is copied', async () => {
+    const A = await full(a, await newBoard(a, 'team', 'From')), B = await full(a, await newBoard(a, 'team', 'To'));
+    const own = (await (await m.post('/api/uploads', { data: Buffer.from('mine'), headers: { 'x-filename': 'b.txt', 'content-type': 'application/octet-stream' } })).json()).url;
+    const id = await item(m, A.board.id, A.groups[0].id, 'Row'), files = [{ name: 'b', url: own }], link = { url: own, text: 'b' };
+    const [af, al, bf, bl] = [await column(A.board.id, 'file', 'Docs'), await column(A.board.id, 'link', 'Web'), await column(B.board.id, 'file', 'Docs'), await column(B.board.id, 'link', 'Web')];
+    await set(m, id, af, files); await set(m, id, al, link);
+    const copy = (await (await a.post(`/api/boards/${A.board.id}/duplicate`, { data: { name: 'Copy' } })).json()).id;
+    const { undo } = await (await m.patch(`/api/items/${id}`, { data: { board_id: B.board.id } })).json();
+    expect([await cellOf(B.board.id, id, bf), await cellOf(B.board.id, id, bl)]).toEqual([files, link]);
+    expect((await m.post(`/api/undo/${undo}`)).status()).toBe(200);
+    expect([await cellOf(A.board.id, id, af), await cellOf(A.board.id, id, al)]).toEqual([files, link]);
+    expect((await m.get(own)).status()).toBe(200);
+    const C = await full(a, copy), docs = C.columns.find((c: any) => c.title === 'Docs').id;
+    expect(C.items.some((i: any) => JSON.stringify(i.values[docs]) === JSON.stringify(files))).toBe(true);
+  });
 });

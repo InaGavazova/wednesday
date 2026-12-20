@@ -2,6 +2,7 @@ import { Router } from 'express';
 import type { DB } from '../db.js';
 import { requireUser } from '../auth.js';
 import { atLeast, boardLevel } from '../perms.js';
+import { mayAttach } from '../attached.js';
 import { logActivity } from './board-engine.js';
 
 export function notify(db: DB, o: { to: number; from: number; kind: string; boardId: number | null; itemId: number | null; text: string }) {
@@ -81,6 +82,7 @@ export function updateRoutes(db: DB) {
     if (!atLeast(boardLevel(db, req.user!, it.board_id), 'view')) return res.status(403).json({ error: 'no access' });
     const body = String(req.body?.body ?? '').trim();
     if (!body) return res.status(400).json({ error: 'Write something or attach a file first' });
+    if (!mayAttach(db, req.user!, body)) return res.status(404).json({ error: 'not found' });
     const parent = req.body?.parent_id ? Number(req.body.parent_id) : null;
     if (parent && !db.prepare('SELECT 1 FROM updates WHERE id = ? AND item_id = ?').get(parent, id)) return res.status(400).json({ error: 'bad parent' });
     const out = db.prepare('INSERT INTO updates (item_id, parent_id, user_id, body) VALUES (?, ?, ?, ?)').run(id, parent, req.user!.id, body);

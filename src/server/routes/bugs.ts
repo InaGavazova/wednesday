@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { DB } from '../db.js';
 import { requireUser } from '../auth.js';
+import { mayAttach } from '../attached.js';
 import { UPLOADS } from './files.js';
 import { notify } from './updates.js';
 
@@ -39,6 +40,7 @@ export function bugRoutes(db: DB) {
   r.post('/bugs', (req, res) => {
     const text = String(req.body?.text ?? '').trim(), files = pictures(req.body?.files);
     if (!files) return res.status(400).json({ error: 'Only pictures can be added, up to 5' });
+    if (!mayAttach(db, req.user!, files)) return res.status(404).json({ error: 'not found' });
     if (!text && !files.length) return res.status(400).json({ error: 'Write what went wrong or add a picture' });
     if (text.length > MAX_TEXT) return res.status(400).json({ error: 'The text is too long' });
     const id = Number(db.prepare('INSERT INTO bugs (user_id, text, files) VALUES (?, ?, ?)').run(req.user!.id, text, JSON.stringify(files)).lastInsertRowid);

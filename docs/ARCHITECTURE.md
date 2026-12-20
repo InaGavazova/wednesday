@@ -11,6 +11,8 @@ One Node.js process: Express serves a JSON API and one page. The data is in SQLi
 | `src/server/db.ts` | Tables and migrations |
 | `src/server/auth.ts`, `limiter.ts`, `setup.ts` | Sessions, limits on wrong passwords, the first admin |
 | `src/server/perms.ts` | Who may see and edit what |
+| `src/server/attached.ts` | Who may open an uploaded file |
+| `src/server/values.ts` | The only place that stores cells |
 | `src/server/clean.ts` | Checks colours, links and settings before they are stored |
 | `src/server/seed.ts`, `structure.ts` | Workspaces, boards and templates of a new installation |
 | `src/server/demo.ts` | The optional examples |
