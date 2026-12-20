@@ -1,4 +1,5 @@
 // Read-only client link for a project Gantt: no login, live (the page refreshes the chart every 20 s).
+import { localDay } from '../day.js';
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import type { DB } from '../db.js';
@@ -6,8 +7,6 @@ import { requireUser } from '../auth.js';
 import { boardLevel, atLeast } from '../perms.js';
 import { brandHTML, escHTML as esc, getBranding } from '../branding.js';
 import { ganttHTML, isClientStep, span, type GanttRow } from '../../shared/gantt.js';
-
-const today = () => new Date().toISOString().slice(0, 10);
 
 function boardByToken(db: DB, token: string) {
   if (!/^[a-f0-9]{32}$/.test(token)) return undefined;
@@ -30,7 +29,7 @@ function chart(db: DB, b: { id: number; views: string }) {
     rows.push({ h: 1, g });
     for (const i of its) { const [a, e] = span(val(i.id, dc.id)); rows.push({ g, name: i.name, a, e, ca: isClientStep(i.name) }); }
   }
-  return ganttHTML(rows, today());
+  return ganttHTML(rows, localDay());
 }
 
 // the client page shows no project number ("1001 | Client | Project" -> "Client | Project")

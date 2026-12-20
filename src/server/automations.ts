@@ -1,5 +1,6 @@
 // Board automations ("when X then Y"), stored per board as JSON (see structure.ts).
 // Runs on the server so every client and every agent gets the same behaviour.
+import { localDay } from './day.js';
 import type { DB } from './db.js';
 import { logActivity, moveItemToBoard, copyValues } from './routes/board-engine.js';
 import { notify } from './routes/updates.js';
@@ -73,7 +74,7 @@ function act(db: DB, a: Auto, itemId: number, boardId: number, userId: number, o
     if (!c) return;
     let v: unknown = null;
     if (c.type === 'status') v = JSON.parse(c.settings).labels?.find((l: any) => l.label === a.tval)?.id ?? null;
-    else if (c.type === 'date') v = new Date().toISOString().slice(0, 10);
+    else if (c.type === 'date') v = localDay();
     else if (c.type === 'checkbox') v = a.tval !== 'off' ? true : null;
     else if (c.type === 'people') v = a.users?.length ? a.users : null;
     else v = a.tval ?? null;
@@ -155,7 +156,7 @@ export function onCreate(db: DB, boardId: number, itemId: number, userId: number
 /** Time-based rules, checked hourly: "when <date column> arrives" (once per item and date) and
  *  "every month on the 1st, create <name> in this board" (once per month).  */
 export function runTimed(db: DB, now = new Date()) {
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const today = localDay(now);
   const firedRow = db.prepare("SELECT value FROM settings WHERE key = 'auto_fired'").get() as { value: string } | undefined;
   const fired: Record<string, 1> = firedRow ? JSON.parse(firedRow.value) : {};
   const admin = (db.prepare("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1").get() as { id: number } | undefined)?.id;

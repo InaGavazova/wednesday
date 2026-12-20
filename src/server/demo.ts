@@ -1,8 +1,9 @@
 // Optional example content, offered on the first-run page. Every name below is made up.
+import { localDay } from './day.js';
 import type { DB } from './db.js';
 import { createProject, projectSync } from './projects.js';
 
-const day = (offset: number) => { const d = new Date(); d.setDate(d.getDate() + offset); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const day = (offset: number) => { const d = new Date(); d.setDate(d.getDate() + offset); return localDay(d); };
 
 type Cell = string | number | boolean | number[] | { from: string; to: string } | { url: string; text: string };
 /** Add one row; status and dropdown cells are given by label. */

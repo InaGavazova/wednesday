@@ -24,3 +24,12 @@ test('no secrets, real addresses or data files in the project', () => {
   }
   expect(found).toEqual([]);
 });
+
+test('the npm scripts people run need no Unix shell', () => {
+  // npm uses cmd.exe on Windows: no NAME=value in front of a command, no single quotes, no Unix tools
+  const { scripts } = JSON.parse(fs.readFileSync('package.json', 'utf8')) as { scripts: Record<string, string> };
+  for (const n of ['build', 'start', 'backup', 'reset-password']) {
+    expect(scripts[n], n).not.toMatch(/'|\$|;/);
+    for (const c of scripts[n].split('&&')) expect(c.trim(), n).toMatch(/^(node|npm run|esbuild) /);
+  }
+});

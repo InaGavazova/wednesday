@@ -1,6 +1,6 @@
 # How it is built
 
-One Node.js process: Express serves a JSON API and one page. The data is in SQLite through Node's own `node:sqlite`. The client is plain TypeScript without a framework, bundled by esbuild into `public/app.js` at every start.
+One Node.js process: Express serves a JSON API and one page. The data is in SQLite through Node's own `node:sqlite`. The client is plain TypeScript without a framework, bundled by esbuild into `public/app.js` at every `npm start`, or once when the Docker image is built.
 
 ## Where things are
 
@@ -23,6 +23,7 @@ One Node.js process: Express serves a JSON API and one page. The data is in SQLi
 | `src/client/bugs.ts` | The bug button and its panel |
 | `src/client/i18n.ts` | `_()` and `_n()` |
 | `src/shared/` | Used by both sides: palettes, links, Gantt |
+| `Dockerfile`, `docker-compose.yml` | The container. What it must do: [DOCKER-ACCEPTANCE.md](DOCKER-ACCEPTANCE.md) |
 
 ## Data
 

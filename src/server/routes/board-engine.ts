@@ -1,3 +1,4 @@
+import { localDay } from '../day.js';
 import crypto from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import type { DB } from '../db.js';
@@ -405,7 +406,7 @@ export function boardEngineRoutes(db: DB) {
     const g = db.prepare('SELECT value FROM item_values WHERE item_id = ? AND column_id = ?').get(itemId, gross.id) as { value: string } | undefined;
     if (!g) return false;
     const d = dc && db.prepare('SELECT value FROM item_values WHERE item_id = ? AND column_id = ?').get(itemId, dc.id) as { value: string } | undefined;
-    const local = new Date(); const td = `${local.getFullYear()}-${String(local.getMonth() + 1).padStart(2, '0')}-${String(local.getDate()).padStart(2, '0')}`;
+    const td = localDay();
     const day = d ? JSON.parse(d.value) : td;
     const r = await usdRate(db, day > td ? td : day);
     if (!r) return 'no_rate';

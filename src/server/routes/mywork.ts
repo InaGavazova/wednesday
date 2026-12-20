@@ -1,15 +1,14 @@
+import { localDay } from '../day.js';
 import { Router } from 'express';
 import type { DB } from '../db.js';
 import { requireUser } from '../auth.js';
 import { boardLevel } from '../perms.js';
 
-const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-
 /** Returns today and the Sunday that ends this week. */
 export function weekBounds(now = new Date()) {
   const dow = (now.getDay() + 6) % 7;
   const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + (6 - dow));
-  return { today: iso(now), weekEnd: iso(end) };
+  return { today: localDay(now), weekEnd: localDay(end) };
 }
 
 // Boards whose date only records when something happened: they would be noise in My work.

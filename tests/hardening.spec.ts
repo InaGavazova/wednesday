@@ -173,3 +173,68 @@ test('a port that is taken gives a clear message', async ({ baseURL }) => {
   expect(err).not.toContain('EADDRINUSE');
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('in a container: the setup link has the public address, one proxy is trusted by number, a stop is clean', async ({ baseURL }) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wed-box-')), port = Number(new URL(baseURL!).port) + 1, file = path.join(dir, 't.db');
+  const run = async (extra: Record<string, string>) => {
+    const env: NodeJS.ProcessEnv = { ...process.env, COOKIE_SECURE: '', SETUP_CODE: '', ...extra, DB_FILE: file, UPLOAD_DIR: path.join(dir, 'up'), PORT: String(port), HOST: '0.0.0.0' };
+    const p = spawn(process.execPath, ['--import', 'tsx', 'src/server/index.ts'], { env });
+    let log = ''; p.stdout.on('data', d => { log += d; });
+    await expect.poll(() => log, { timeout: 20_000 }).toContain('Wednesday is running on');
+    return { log: () => log, stop: async () => { const t = Date.now(), end = new Promise(r => p.on('close', r)); p.kill('SIGTERM'); return { code: await end, ms: Date.now() - t }; } };
+  };
+  const url = `http://127.0.0.1:${port}`;
+  const login = (c: Awaited<ReturnType<typeof pwRequest.newContext>>, ip: string, email: string, password: string) => c.post('/api/login', { data: { email, password }, headers: { 'X-Forwarded-For': ip, 'X-Forwarded-Proto': 'https' } });
+  const statuses = async (trust: string) => {
+    const s = await run({ SEED_TEST_USERS: '1', TRUST_PROXY: trust });
+    const c = await pwRequest.newContext({ baseURL: url });
+    // ten wrong passwords from one visitor who also sends a made-up address in front
+    for (let i = 0; i < 10; i++) await login(c, `1.2.3.${i}, 203.0.113.5`, `nobody${i}@test.local`, 'wrong');
+    const same = await login(c, '9.9.9.9, 203.0.113.5', 'x@test.local', 'wrong'), other = await login(c, '203.0.113.6', 'admin@test.local', 'admin-pass-1');
+    const open = await c.get('/api/me'); // leaves a kept-alive connection behind
+    await s.stop().then(r => { expect(r.code).toBe(0); expect(r.ms).toBeLessThan(5000); });
+    await c.dispose();
+    return { same: same.status(), other: other.status(), secure: /Secure/.test(other.headers()['set-cookie'] ?? ''), me: open.status() };
+  };
+  try {
+    const first = await run({ SEED_TEST_USERS: '', PUBLIC_URL: 'http://127.0.0.1:4100/' });
+    expect(first.log()).toContain('http://127.0.0.1:4100/#setup=');
+    expect((await first.stop()).code).toBe(0);
+    expect(fs.existsSync(file + '-wal')).toBe(false); // the database was closed properly
+    expect(await statuses('1')).toMatchObject({ same: 429, other: 200, secure: true });
+    // nobody trusted: the made-up address and https are ignored, so everyone counts as one visitor
+    expect(await statuses('0')).toMatchObject({ same: 429, other: 429, secure: false });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('TZ decides which day is today, also when it is another day in UTC', async ({ baseURL }) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wed-tz-')), port = Number(new URL(baseURL!).port) + 1, url = `http://127.0.0.1:${port}`;
+  // 14 hours ahead or 12 behind: one of the two always has another date than UTC
+  const now = new Date(), TZ = now.getUTCHours() >= 12 ? 'Pacific/Kiritimati' : 'Etc/GMT+12';
+  const there = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  expect(there).not.toBe(now.toISOString().slice(0, 10));
+  const env: NodeJS.ProcessEnv = { ...process.env, TZ, SEED_TEST_USERS: '1', COOKIE_SECURE: '0', DB_FILE: path.join(dir, 't.db'), UPLOAD_DIR: path.join(dir, 'up'), PORT: String(port), HOST: '127.0.0.1' };
+  const p = spawn(process.execPath, ['--import', 'tsx', 'src/server/index.ts'], { env });
+  try {
+    let log = ''; p.stdout.on('data', d => { log += d; });
+    await expect.poll(() => log, { timeout: 20_000 }).toContain('Wednesday is running on');
+    const a = await apiAs(url);
+    expect((await (await a.get('/api/mywork')).json()).today).toBe(there);
+    // a rule that fills in today's date
+    const { id } = await (await a.post('/api/projects', { data: { name: 'Far away', tpl: 'simple' } })).json();
+    const { id: dateCol } = await (await a.post(`/api/boards/${id}/columns`, { data: { title: 'Started', type: 'date' } })).json();
+    await a.patch(`/api/boards/${id}`, { data: { automations: [{ s: 'stamp', on: 'create', act: 'set', tcol: 'Started', live: true, mine: true }] } });
+    const before = await full(a, id);
+    const made = await (await a.post(`/api/boards/${id}/items`, { data: { name: 'Stamped', group_id: before.groups[0].id } })).json();
+    const stamped = JSON.stringify((await full(a, id)).items.find((i: any) => i.name === 'Stamped'));
+    expect(stamped, JSON.stringify(made)).toContain(there);
+    expect(dateCol).toBeTruthy();
+    // the line for today in the client link: exactly on a step that is today
+    const when = before.columns.find((c: any) => c.type === 'timeline' && !c.is_subitem) ?? before.columns.find((c: any) => c.type === 'date');
+    const step = before.items[0];
+    await a.put(`/api/items/${step.id}/values/${when.id}`, { data: { value: when.type === 'timeline' ? { from: there, to: there } : there } });
+    const share = await (await a.post(`/api/boards/${id}/share`)).json();
+    const chart = await (await a.get(share.url + '/chart')).text();
+    expect(chart).toContain('class="tdl" style="left:35px"');
+  } finally { p.kill(); fs.rmSync(dir, { recursive: true, force: true }); }
+});

@@ -32,7 +32,8 @@ timed();
 setInterval(timed, 3600e3).unref();
 
 const server = createApp(db).listen(port, host, () => {
-  const url = `http://${host === '0.0.0.0' || host === '::' ? 'localhost' : host}:${port}`;
+  // PUBLIC_URL: the address people use, when it is not the one the app listens on (a container, a reverse proxy).
+  const url = process.env.PUBLIC_URL?.replace(/\/+$/, '') || `http://${host === '0.0.0.0' || host === '::' ? 'localhost' : host}:${port}`;
   console.log(`Wednesday is running on ${url}`);
   if (needsSetup(db)) console.log(`\nFirst run. Create the admin account here:\n  ${url}/#setup=${encodeURIComponent(setupCode())}\n(or open the app at its own address and enter the setup code: ${setupCode()})\n`);
 });
@@ -41,3 +42,14 @@ server.on('error', (e: NodeJS.ErrnoException) => {
     : e.code === 'EACCES' ? `This user may not open port ${port}. Choose one above 1023 in the file .env.` : e.message);
   process.exit(1);
 });
+
+// Asked to stop (Ctrl+C, systemd, docker): finish the running requests, close the database, leave.
+let stopping = false;
+const stop = () => {
+  if (stopping) return;
+  stopping = true;
+  server.close(() => { db.close(); process.exit(0); });
+  setTimeout(() => server.closeAllConnections(), 2000).unref();
+};
+process.on('SIGTERM', stop);
+process.on('SIGINT', stop);

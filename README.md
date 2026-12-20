@@ -60,16 +60,34 @@ The only request to another site is optional: typing an amount in USD on All Pay
 
 ## Install
 
-You need [Node.js](https://nodejs.org) 22.13 or newer. Open a terminal in the folder with this project and run:
+The easiest way is Docker. The commands are the same on Windows, Mac and Linux, and you do not need Node.js. It has not been tested on Windows and Mac yet.
 
-```bash
-npm install
-npm start
-```
+1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and start it. On a Linux server, install [Docker Engine](https://docs.docker.com/engine/install/) with the Compose plugin instead.
 
-The terminal prints a link like `http://127.0.0.1:4000/#setup=...`. Open it and create your admin account. You can start with a few examples or with empty boards.
+2. Get the project, with git:
 
-If it says that the port is taken, write `PORT=4001` (or any free number) in a file called `.env` and start again.
+   ```bash
+   git clone https://github.com/InaGavazova/wednesday.git
+   cd wednesday
+   ```
+
+   Without git: choose **Code > Download ZIP** on GitHub, unpack it and open a terminal in the unpacked folder, the one with `docker-compose.yml` in it.
+
+3. Start it. The first time takes a few minutes:
+
+   ```bash
+   docker compose up -d
+   ```
+
+4. Show the log and open the link in it, which looks like `http://127.0.0.1:4000/#setup=...`. If there is more than one, use the last.
+
+   ```bash
+   docker compose logs
+   ```
+
+Create your admin account there. You can start with a few examples or with empty boards. After that, the app is at `http://127.0.0.1:4000`, and it starts again by itself together with Docker.
+
+On Linux, put `sudo` before the `docker` commands if you are told that you have no permission.
 
 Then, as the admin:
 
@@ -77,7 +95,103 @@ Then, as the admin:
 2. **Admin > Users**: invite people. Each gets a temporary password that they change at the first login. No email is sent, so you pass it on yourself.
 3. **Admin > Permissions**: who sees and edits which workspace. Edit on a workspace includes deleting the boards made there. Boards the app itself needs, such as the Project Register, can only be deleted by an admin.
 
+### Settings
+
+Settings are optional. Write them in a file called `.env` next to `docker-compose.yml`, then run `docker compose up -d` again. [.env.example](.env.example) explains them all.
+
+| Setting | What it does |
+| --- | --- |
+| `PORT=4001` | Another port, for example when 4000 is taken |
+| `TZ=Europe/London` | Your time zone, for "today" and due dates. Without it, Docker uses UTC |
+| `BIND_ADDRESS=0.0.0.0` | Lets other computers on your network open the app, at `http://` + this computer's address + `:4000`. Without it, only this computer can |
+
+## Look after it
+
+Run these in the project folder.
+
+| What | Command |
+| --- | --- |
+| Stop | `docker compose stop` |
+| Start | `docker compose up -d` |
+| See the log | `docker compose logs` |
+| Forgotten password | An admin resets it in Admin > Users. If no admin can log in: `docker compose exec wednesday npm run reset-password you@example.com` |
+
+Your data is in a Docker volume called `wednesday_data`, not in the project folder. It survives restarts and updates.
+
+> [!WARNING]
+> `docker compose down -v` deletes the volume with everything in it. Without `-v` your data stays.
+
+### Back up
+
+This works while the app runs. The copy lands in the folder `backups`, in a subfolder with the date and time (UTC). The last command only clears the copy inside the container.
+
+```bash
+docker compose exec wednesday npm run backup
+docker compose cp wednesday:/app/backups .
+docker compose exec wednesday sh -c "rm -rf backups/*"
+```
+
+Keep a copy on another machine.
+
+### Update
+
+Back up first. Then get the new version:
+
+```bash
+git pull
+docker compose build --pull
+docker compose up -d
+```
+
+Without git: download and unpack the new ZIP, copy your `.env` into it if you have one, and run the last two commands there. Your data is found again.
+
+### Restore
+
+This replaces the data you have now. Put the name of your backup in place of `2026-01-31T09-00-00`:
+
+```bash
+docker compose stop
+docker compose up --no-start
+docker compose cp backups/2026-01-31T09-00-00/. wednesday:/app/data
+docker compose run --rm --user root wednesday sh -c "rm -f data/wednesday.db-wal data/wednesday.db-shm && chown -R node:node data"
+docker compose up -d
+```
+
+It works the same on a new computer, after steps 1 and 2 of [Install](#install).
+
 ## Put it on a server
+
+Run it behind https whenever it can be reached from the internet. On plain http, passwords travel unprotected.
+
+1. Install it with Docker as above, with this `.env`. Use your own address:
+
+   ```bash
+   PUBLIC_URL=https://wednesday.example.com
+   TRUST_PROXY=1
+   ```
+
+   `TRUST_PROXY=1` says that there is one reverse proxy in front. It makes the login cookie https-only and counts wrong passwords for each visitor separately. Keep `BIND_ADDRESS` out of this `.env`, so that nobody can go around the proxy.
+
+2. Put a reverse proxy on the same server. With [Caddy](https://caddyserver.com), use [deploy/Caddyfile](deploy/Caddyfile) with your own address; it gets the certificate by itself. With nginx, pass `Host`, `X-Forwarded-For` and `X-Forwarded-Proto`, and set `client_max_body_size 25m`.
+
+3. Open the setup link from `docker compose logs` and create the admin account.
+
+## Install without Docker
+
+For Linux and Mac. On Windows, use Docker: this way has not been tested there yet.
+
+You need [Node.js](https://nodejs.org) 22.13 or newer. Open a terminal in the folder with this project and run:
+
+```bash
+npm install
+npm start
+```
+
+The terminal prints a link like `http://127.0.0.1:4000/#setup=...`. Open it and create your admin account.
+
+If it says that the port is taken, write `PORT=4001` (or any free number) in a file called `.env` and start again.
+
+### On a Linux server
 
 These steps are for Linux with systemd. They use `/opt/wednesday` and a user called `wednesday`.
 
@@ -103,9 +217,7 @@ These steps are for Linux with systemd. They use `/opt/wednesday` and a user cal
 
 5. Read the setup code with `sudo journalctl -u wednesday`, open `https://your-address/#setup=THE-CODE` and create the admin account.
 
-Run it behind https whenever it can be reached from the internet. On plain http, passwords travel unprotected.
-
-## Look after it
+### Look after it without Docker
 
 | What | How |
 | --- | --- |

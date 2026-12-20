@@ -7,11 +7,11 @@
   "engines": { "node": ">=22.13" },
   "scripts": {
     "build": "esbuild src/client/main.ts --bundle --minify --outfile=public/app.js --target=es2022",
-    "start": "npm run build && NODE_NO_WARNINGS=1 tsx src/server/index.ts",
+    "start": "npm run build && node --disable-warning=ExperimentalWarning --import tsx src/server/index.ts",
     "typecheck": "tsc",
     "i18n": "node scripts/i18n.mjs",
-    "backup": "NODE_NO_WARNINGS=1 tsx scripts/backup.ts",
-    "reset-password": "NODE_NO_WARNINGS=1 tsx scripts/reset-password.ts",
+    "backup": "node --disable-warning=ExperimentalWarning --import tsx scripts/backup.ts",
+    "reset-password": "node --disable-warning=ExperimentalWarning --import tsx scripts/reset-password.ts",
     "test": "tsc && node scripts/i18n.mjs --check && playwright test"
   },
   "dependencies": {

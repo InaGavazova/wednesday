@@ -20,7 +20,9 @@ export function createApp(db: DB) {
   const app = express();
   app.disable('x-powered-by');
   // Whose X-Forwarded-* headers to believe. Default: a reverse proxy on this machine, nobody else.
-  app.set('trust proxy', process.env.TRUST_PROXY || 'loopback');
+  // A number means: that many proxies in front, whatever their addresses (in a container they are not on loopback).
+  const trust = process.env.TRUST_PROXY || 'loopback';
+  app.set('trust proxy', /^\d+$/.test(trust) ? Number(trust) : trust);
   app.use((_req, res, next) => {
     res.set({ 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin' }); // HSTS belongs to the reverse proxy
     next();

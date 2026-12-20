@@ -1,0 +1,27 @@
+# Start:  docker compose up -d
+# Every setting is optional and goes in a file called .env next to this one. See .env.example.
+name: wednesday # keeps the same data when the project folder gets another name
+
+services:
+  wednesday:
+    build: .
+    restart: unless-stopped
+    ports:
+      # Only this computer by default. BIND_ADDRESS=0.0.0.0 opens it to the network.
+      - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-4000}:4000"
+    environment:
+      # Inside the container these two never change, whatever .env says.
+      HOST: 0.0.0.0
+      PORT: "4000"
+      PUBLIC_URL: ${PUBLIC_URL:-http://127.0.0.1:${PORT:-4000}}
+      SETUP_CODE: ${SETUP_CODE:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-}
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - data:/app/data # the database and the uploaded files
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  data:

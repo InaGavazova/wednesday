@@ -1,3 +1,4 @@
+import { localDay } from '../day.js';
 import { REGISTER, projectSync } from '../projects.js';
 import { cleanFilters, cleanMeta } from '../clean.js';
 import { runTimed } from '../automations.js';
@@ -42,7 +43,7 @@ export function workspaceRoutes(db: DB) {
     const b = db.prepare('SELECT id, key, views, meta FROM boards WHERE id = ?').get(id) as { id: number; key: string | null; views: string; meta: string } | undefined;
     if (!b || b.key !== REGISTER) return res.status(404).json({ error: 'not the Project Register' });
     if (!atLeast(boardLevel(db, req.user!, id), 'edit')) return res.status(403).json({ error: 'no edit right' });
-    const month = /^\d{4}-\d{2}$/.test(String(req.body?.month)) ? String(req.body.month) : new Date().toISOString().slice(0, 7);
+    const month = /^\d{4}-\d{2}$/.test(String(req.body?.month)) ? String(req.body.month) : localDay().slice(0, 7);
     const MF = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
     const views = JSON.parse(b.views) as any[];
     const old = views.find(v => v.month === month);
