@@ -4,11 +4,12 @@ import { mayAttach } from '../attached.js';
 import type { DB } from '../db.js';
 import type { Request, Response } from 'express';
 import { FailLimiter } from '../limiter.js';
-import { TEMP_PASSWORD_DAYS, USER_COLS, createSession, destroyOtherSessions, destroySession, hashPassword, randomPassword, requireAdmin, requireUser, verifyPassword, type User } from '../auth.js';
+import { TEMP_PASSWORD_DAYS, USER_COLS, createSession, destroyOtherSessions, destroySession, hashPassword, randomPassword, requireAdmin, requireUser, verifyPassword, type User, humanOnly, asAdmin } from '../auth.js';
 import { createUser } from '../users.js';
 import { needsSetup, setupCodeOk } from '../setup.js';
 import { cleanBranding, getBranding, setBranding } from '../branding.js';
 import { seedDemo } from '../demo.js';
+import { revokeKeys } from '../apikeys.js';
 
 const JOBS = ['designer', 'developer', 'manager', 'marketing', 'sales', 'finance', 'support', 'agent', 'other'];
 /** Users panel fields. */
@@ -34,7 +35,7 @@ export function authRoutes(db: DB) {
     return true;
   };
 
-  r.post('/login', (req, res) => {
+  r.post('/login', humanOnly, (req, res) => {
     const { email, password } = req.body ?? {};
     if (typeof email !== 'string' || typeof password !== 'string') return res.status(400).json({ error: 'email and password required' });
     if (blocked(req, res, email)) return;
@@ -49,7 +50,7 @@ export function authRoutes(db: DB) {
   });
 
   // First run: create the admin account (only while there is none). Needs the code printed in the server log.
-  r.post('/setup', (req, res) => {
+  r.post('/setup', humanOnly, (req, res) => {
     if (!needsSetup(db)) return res.status(409).json({ error: 'This installation already has an admin. Log in instead.' });
     if (blocked(req, res, 'setup')) return;
     const name = String(req.body?.name ?? '').trim(), email = String(req.body?.email ?? '').trim(), password = String(req.body?.password ?? '');
@@ -66,7 +67,7 @@ export function authRoutes(db: DB) {
     res.json({ user: db.prepare(`SELECT ${USER_COLS} FROM users WHERE id = ?`).get(u.id) });
   });
 
-  r.post('/logout', (req, res) => {
+  r.post('/logout', humanOnly, (req, res) => {
     destroySession(db, req, res);
     res.json({ ok: true });
   });
@@ -76,7 +77,7 @@ export function authRoutes(db: DB) {
     res.json({ user: req.user });
   });
 
-  r.post('/me/password', requireUser(true), (req, res) => {
+  r.post('/me/password', humanOnly, requireUser(true), (req, res) => {
     const { current, next } = req.body ?? {};
     if (typeof next !== 'string' || next.length < 8) return res.status(400).json({ error: 'The new password must be at least 8 characters' });
     if (blocked(req, res, req.user!.email)) return;
@@ -86,12 +87,13 @@ export function authRoutes(db: DB) {
     if (current === next) return res.status(400).json({ error: 'Choose a new password' });
     db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0, temp_password_at = NULL WHERE id = ?').run(hashPassword(next), req.user!.id);
     destroyOtherSessions(db, req, req.user!.id);
+    revokeKeys(db, req.user!.id);
     res.json({ ok: true });
   });
 
   // Team list: everyone logged in sees names (needed for people columns and @mentions).
   r.get('/users', requireUser(), (req, res) => {
-    const admin = req.user!.role === 'admin';
+    const admin = asAdmin(req);
     const rows = db.prepare(`SELECT ${admin ? USER_COLS : 'id, name, role, active, photo, job, department, kind'} FROM users ORDER BY name`).all() as any[];
     res.json({ users: rows });
   });
@@ -123,7 +125,7 @@ export function authRoutes(db: DB) {
   });
 
   // Profile : every person edits their own photo, name, email and settings.
-  r.patch('/me', requireUser(), (req, res) => {
+  r.patch('/me', humanOnly, requireUser(), (req, res) => {
     const { name, email, photo, prefs } = req.body ?? {};
     if (typeof photo === 'string' && !mayAttach(db, req.user!, photo)) return res.status(404).json({ error: 'not found' });
     const id = req.user!.id;
@@ -161,6 +163,7 @@ export function authRoutes(db: DB) {
       db.prepare('UPDATE users SET active = ? WHERE id = ?').run(active ? 1 : 0, id);
       if (!active) {
         db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+        revokeKeys(db, id);
       }
     }
     let temporaryPassword: string | undefined;
@@ -168,6 +171,7 @@ export function authRoutes(db: DB) {
       temporaryPassword = randomPassword();
       db.prepare(`UPDATE users SET password_hash = ?, must_change_password = 1, temp_password_at = datetime('now') WHERE id = ?`).run(hashPassword(temporaryPassword), id);
       db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+      revokeKeys(db, id);
     }
     res.json({ ok: true, temporaryPassword });
   });

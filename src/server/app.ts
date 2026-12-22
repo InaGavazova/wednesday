@@ -13,6 +13,8 @@ import { updateRoutes } from './routes/updates.js';
 import { myworkRoutes } from './routes/mywork.js';
 import { projectRoutes } from './routes/projects.js';
 import { shareRoutes } from './routes/share.js';
+import { apiKeyMiddleware, apiKeyRoutes } from './apikeys.js';
+import { mcpRoute } from './mcp-route.js';
 import { fileRoutes } from './routes/files.js';
 import { brandAssets, brandingRoutes } from './routes/branding.js';
 
@@ -30,6 +32,7 @@ export function createApp(db: DB) {
   app.use(brandAssets(db)); // before the JSON parser and the sessions: needs neither
   app.use(express.json({ limit: '2mb' }));
   app.use(sessionMiddleware(db));
+  app.use(apiKeyMiddleware(db));
 
   app.get('/api/health', (_req, res) => {
     const v = db.prepare('SELECT version FROM schema_version').get() as { version: number };
@@ -38,7 +41,9 @@ export function createApp(db: DB) {
 
   app.use(shareRoutes(db)); // public client links, before the /api auth guards
   app.use('/api', fileRoutes(db));
+  app.use(mcpRoute());
   app.use('/api', authRoutes(db));
+  app.use('/api', apiKeyRoutes(db));
   app.use('/api', brandingRoutes(db));
   app.use('/api', workspaceRoutes(db));
   app.use('/api', boardEngineRoutes(db));

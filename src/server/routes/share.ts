@@ -3,7 +3,7 @@ import { localDay } from '../day.js';
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import type { DB } from '../db.js';
-import { requireUser } from '../auth.js';
+import { noKey, requireUser } from '../auth.js';
 import { boardLevel, atLeast } from '../perms.js';
 import { brandHTML, escHTML as esc, getBranding } from '../branding.js';
 import { ganttHTML, isClientStep, span, type GanttRow } from '../../shared/gantt.js';
@@ -54,7 +54,7 @@ export function shareRoutes(db: DB) {
     res.type('html').send(chart(db, b));
   });
   // create (or reuse) the link: needs edit on the board
-  r.post('/api/boards/:id/share', requireUser(), (req, res) => {
+  r.post('/api/boards/:id/share', noKey, requireUser(), (req, res) => {
     const id = Number(req.params.id);
     if (!atLeast(boardLevel(db, req.user!, id), 'edit')) return res.status(403).json({ error: 'no edit access' });
     const row = db.prepare('SELECT meta FROM boards WHERE id = ?').get(id) as { meta: string } | undefined;
@@ -64,7 +64,7 @@ export function shareRoutes(db: DB) {
     res.json({ url: `/share/${meta.share}` });
   });
   // stop it: the old link is dead at once, a new one gets a new key
-  r.delete('/api/boards/:id/share', requireUser(), (req, res) => {
+  r.delete('/api/boards/:id/share', noKey, requireUser(), (req, res) => {
     const id = Number(req.params.id);
     if (!atLeast(boardLevel(db, req.user!, id), 'edit')) return res.status(403).json({ error: 'no edit access' });
     db.prepare("UPDATE boards SET meta = json_remove(meta, '$.share') WHERE id = ?").run(id);

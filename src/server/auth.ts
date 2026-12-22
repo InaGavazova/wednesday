@@ -66,6 +66,19 @@ export function sessionMiddleware(db: DB) {
   };
 }
 
+/** The account itself (keys, password, profile, login, logout): only a person, never an API key.
+ *  On the route, so every spelling of the address that reaches it (case, slashes) is covered. */
+export function humanOnly(req: Request, res: Response, next: NextFunction) {
+  if (req.apiKey) return res.status(403).json({ error: 'An API key cannot change the account. Log in to do that.' });
+  next();
+}
+
+/** Public client links are made and stopped by a logged-in person only: a link made with a key would stay open after the key is gone. */
+export function noKey(req: Request, res: Response, next: NextFunction) {
+  if (req.apiKey) return res.status(403).json({ error: 'An API key cannot make or stop public client links. Log in to do that.' });
+  next();
+}
+
 /** Logged in and password already changed (unless allowPending). */
 export function requireUser(allowPending = false) {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -74,8 +87,11 @@ export function requireUser(allowPending = false) {
     next();
   };
 }
+/** Admin powers (people, permissions, passwords, workspaces, branding, automations) need the admin in person.
+ *  An API key keeps its person's rights on boards, items and updates, never the admin powers. */
+export const asAdmin = (req: Request) => req.user?.role === 'admin' && !req.apiKey;
 export function requireAdmin(req: Request, res: Response, next: NextFunction) {
   if (!req.user) return res.status(401).json({ error: 'login required' });
-  if (req.user.role !== 'admin' || req.user.must_change_password) return res.status(403).json({ error: 'admin only' });
+  if (!asAdmin(req) || req.user.must_change_password) return res.status(403).json({ error: 'admin only' });
   next();
 }

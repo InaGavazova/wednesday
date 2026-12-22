@@ -7,6 +7,7 @@ import { needsSetup, setupCode } from './setup.js';
 import { createUser } from './users.js';
 import { createSchedule } from './schedules.js';
 import { seedDemo } from './demo.js';
+import { self } from './mcp-route.js';
 
 try { process.loadEnvFile('.env'); } catch { /* no .env file: the defaults and the real environment are used */ }
 const host = process.env.HOST || '127.0.0.1';
@@ -32,6 +33,7 @@ timed();
 setInterval(timed, 3600e3).unref();
 
 const server = createApp(db).listen(port, host, () => {
+  self.url = `http://${host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host.includes(':') ? `[${host}]` : host}:${port}`;
   // PUBLIC_URL: the address people use, when it is not the one the app listens on (a container, a reverse proxy).
   const url = process.env.PUBLIC_URL?.replace(/\/+$/, '') || `http://${host === '0.0.0.0' || host === '::' ? 'localhost' : host}:${port}`;
   console.log(`Wednesday is running on ${url}`);

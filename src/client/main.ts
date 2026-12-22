@@ -5,6 +5,7 @@ import { TB, boardInfoHTML, calZoom, groupByCols, match, colWidthCSS, pinIdx, vi
 import { BOOT, _, _n } from './i18n.js';
 import { brandChange, brandClick, brandingHTML, logoHTML, onBrandChange } from './brand.js';
 import { bugButton, loadBugCount, openBugs } from './bugs.js';
+import { forgetKey, keysClick, keysHTML } from './keys.js';
 import { UL, autoSentence, abReady, PG, myWorkHTML, archiveHTML, permsHTML, autosHTML, agentsHTML, usersHTML, profileHTML, templatesHTML, workspacesHTML, NU, inviteHTML, DEPTS, deps, type MyWork } from './pages.js';
 
 const GCOL = ['#579bfc', '#00c875', '#fdab3d', '#9d50dd', '#ff007f', '#037f4c', '#66ccff', '#784bd1'];
@@ -244,8 +245,9 @@ async function render() {
   else if (id === 'pg-templates' && isAdmin()) m.innerHTML = await templatesHTML();
   else if (id === 'pg-wspaces' && isAdmin()) m.innerHTML = workspacesHTML();
   else if (id === 'pg-wsall') m.innerHTML = `<h1>${_('All workspaces')}</h1><div class="wsall">${S.tree.map(x => `<div class="card wscard" role="button" tabindex="0" data-a="wsgo" data-k="${esc(x.key)}">${wsIcon(x)}<b>${esc(x.name)}</b><small>${_n(x.boards.filter(b => b.kind !== 'page').length, '{n} board', '{n} boards')}</small>${isAdmin() ? `<button class="wscm" data-a="wscmenu" data-id="${x.id}" aria-label="${_('Options for {name}', { name: esc(x.name) })}">⋯</button>` : ''}</div>`).join('')}</div>`;
-  else if (id === 'pg-profile') m.innerHTML = profileHTML();
+  else if (id === 'pg-profile') m.innerHTML = profileHTML() + await keysHTML().catch(() => '');
   else m.innerHTML = noAccess();
+  if (id !== 'pg-profile') forgetKey();
   (m as any)._v = id;
   if (keep) {
     m.querySelectorAll<HTMLElement>('.tw, .gt').forEach((e, i) => { if (keep.tw[i]) e.scrollLeft = keep.tw[i]; });
@@ -1492,6 +1494,7 @@ document.addEventListener('click', async e => {
       break;
     }
     case 'pwreset': popConfirm(t, _('Give this person a new temporary password?'), async () => { const out = await api<{ temporaryPassword: string }>('PATCH', `/api/users/${t.dataset.u}`, { resetPassword: true }); openPop(t, `<div class="pf"><b>${_('New temporary password')}</b><input type="text" readonly value="${esc(out.temporaryPassword)}" aria-label="${_('Temporary password')}"><small>${_('They choose their own at first login.')}</small></div>`); }, _('Reset')); break;
+    case 'keynew': case 'keynewcmd': case 'keydesktop': case 'keydeskgo': case 'keydeskno': case 'keycopy': case 'keydel': await keysClick(a, t, render, (el, text, ok) => popConfirm(el, text, () => { void ok().catch(e => toast(e.message)); })); break;
     case 'psave': {
       try {
         const out = await api<{ user: User }>('PATCH', '/api/me', { name: val('pname').trim(), email: val('pemail').trim(), prefs: { start: (document.getElementById('pstart') as HTMLSelectElement).value } });

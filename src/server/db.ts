@@ -158,6 +158,27 @@ const MIGRATIONS: string[] = [
      created_at TEXT NOT NULL DEFAULT (datetime('now'))
    );
    CREATE INDEX bug_replies_bug ON bug_replies(bug_id, id);`,
+  // v3: personal API keys for AI agents (MCP), stored as hashes, and what was done with them
+  `CREATE TABLE api_keys (
+     id INTEGER PRIMARY KEY,
+     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     name TEXT NOT NULL,
+     hash TEXT NOT NULL UNIQUE,
+     prefix TEXT NOT NULL,
+     created_at TEXT NOT NULL DEFAULT (datetime('now')),
+     last_used_at TEXT
+   );
+   CREATE TABLE api_log (
+     id INTEGER PRIMARY KEY,
+     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     key_id INTEGER REFERENCES api_keys(id) ON DELETE SET NULL,
+     key_name TEXT NOT NULL,
+     method TEXT NOT NULL,
+     path TEXT NOT NULL,
+     status INTEGER NOT NULL,
+     at TEXT NOT NULL DEFAULT (datetime('now'))
+   );
+   CREATE INDEX api_log_user ON api_log(user_id, id);`,
 ];
 
 export type DB = DatabaseSync;

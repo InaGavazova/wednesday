@@ -4,15 +4,18 @@
   "description": "A free, self-hosted work management app: boards, Gantt, calendar, automations and client links.",
   "license": "AGPL-3.0-only",
   "private": true,
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
-    "build": "esbuild src/client/main.ts --bundle --minify --outfile=public/app.js --target=es2022",
+    "build": "esbuild src/client/main.ts --bundle --minify --outfile=public/app.js --target=es2022 && esbuild src/mcp/stdio.ts --bundle --minify --platform=node --format=esm --target=node18 --outfile=public/wednesday-mcp.mjs",
     "start": "npm run build && node --disable-warning=ExperimentalWarning --import tsx src/server/index.ts",
     "typecheck": "tsc",
     "i18n": "node scripts/i18n.mjs",
     "backup": "node --disable-warning=ExperimentalWarning --import tsx scripts/backup.ts",
     "reset-password": "node --disable-warning=ExperimentalWarning --import tsx scripts/reset-password.ts",
-    "test": "tsc && node scripts/i18n.mjs --check && playwright test"
+    "test": "tsc && node scripts/i18n.mjs --check && playwright test",
+    "mcp": "node --disable-warning=ExperimentalWarning --import tsx src/mcp/stdio.ts"
   },
   "dependencies": {
     "esbuild": "^0.28.2",

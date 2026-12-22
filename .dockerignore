@@ -8,6 +8,7 @@
 !src
 !public
 public/app.js
+public/wednesday-mcp.mjs
 **/.env*
 **/*.db
 **/*.db-*

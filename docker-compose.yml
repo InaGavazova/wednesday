@@ -18,6 +18,7 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-}
       TRUST_PROXY: ${TRUST_PROXY:-}
       TZ: ${TZ:-UTC}
+      API_RATE_LIMIT: ${API_RATE_LIMIT:-300}
     volumes:
       - data:/app/data # the database and the uploaded files
     security_opt:

@@ -175,6 +175,26 @@ export function boardEngineRoutes(db: DB) {
     });
   });
 
+  // One item: where it is (for agents, which often only know the item).
+  r.get('/items/:id', (req, res) => {
+    const it = db.prepare('SELECT i.id, i.name, i.board_id, b.name AS board, i.group_id, g.name AS group_name, i.parent_id, i.archived, i.created_at, i.updated_at FROM items i JOIN boards b ON b.id = i.board_id LEFT JOIN groups g ON g.id = i.group_id WHERE i.id = ?').get(Number(req.params.id)) as any;
+    if (!it || boardLevel(db, req.user!, it.board_id) === 'none') return res.status(404).json({ error: 'not found' });
+    res.json({ item: it });
+  });
+
+  // Search item names and the text in their cells, on every board the person can see.
+  r.get('/search', (req, res) => {
+    const q = String(req.query.q ?? '').trim().toLowerCase();
+    if (q.length < 2) return res.status(400).json({ error: 'Search for at least 2 characters' });
+    const like = '%' + q.replace(/[\\%_]/g, c => '\\' + c) + '%';
+    const rows = db.prepare(`SELECT DISTINCT i.id, i.name, i.board_id, b.name AS board, g.name AS group_name FROM items i JOIN boards b ON b.id = i.board_id LEFT JOIN groups g ON g.id = i.group_id
+      LEFT JOIN item_values v ON v.item_id = i.id LEFT JOIN columns c ON c.id = v.column_id AND c.type IN ('text', 'long_text', 'email', 'phone', 'link', 'tags')
+      WHERE i.archived = 0 AND b.archived = 0 AND b.kind = 'board' AND (lower(i.name) LIKE ? ESCAPE '\\' OR (c.id IS NOT NULL AND lower(v.value) LIKE ? ESCAPE '\\'))
+      ORDER BY i.updated_at DESC LIMIT 500`).all(like, like) as { board_id: number }[];
+    const seen = new Map<number, boolean>(), can = (b: number) => { if (!seen.has(b)) seen.set(b, boardLevel(db, req.user!, b) !== 'none'); return seen.get(b)!; };
+    res.json({ items: rows.filter(r => can(r.board_id)).slice(0, 50) });
+  });
+
   // Item names of a board, for the Connect boards / Dependency picker.
   r.get('/boards/:id/names', (req, res) => {
     const id = Number(req.params.id);

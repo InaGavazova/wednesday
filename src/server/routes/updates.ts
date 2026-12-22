@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import type { DB } from '../db.js';
-import { requireUser } from '../auth.js';
+import { requireUser, asAdmin } from '../auth.js';
 import { atLeast, boardLevel } from '../perms.js';
 import { mayAttach } from '../attached.js';
 import { logActivity } from './board-engine.js';
@@ -104,7 +104,7 @@ export function updateRoutes(db: DB) {
   r.delete('/updates/:id', (req, res) => {
     const u = db.prepare('SELECT user_id FROM updates WHERE id = ?').get(Number(req.params.id)) as { user_id: number } | undefined;
     if (!u) return res.status(404).json({ error: 'not found' });
-    if (u.user_id !== req.user!.id && req.user!.role !== 'admin') return res.status(403).json({ error: 'only the author can delete' });
+    if (u.user_id !== req.user!.id && !asAdmin(req)) return res.status(403).json({ error: 'only the author can delete' });
     db.prepare('DELETE FROM updates WHERE id = ?').run(Number(req.params.id));
     res.json({ ok: true });
   });

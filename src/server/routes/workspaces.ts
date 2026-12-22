@@ -4,7 +4,7 @@ import { cleanFilters, cleanMeta } from '../clean.js';
 import { runTimed } from '../automations.js';
 import { Router } from 'express';
 import type { DB } from '../db.js';
-import { requireUser } from '../auth.js';
+import { requireUser, asAdmin } from '../auth.js';
 import { setupNewBoard } from './board-engine.js';
 import { atLeast, boardLevel, visibleWorkspaceIds, workspaceLevel } from '../perms.js';
 
@@ -26,7 +26,7 @@ export function workspaceRoutes(db: DB) {
       workspaces: wss.map(w => ({
         ...w,
         level: workspaceLevel(db, u, w.id),
-        ...(u.role === 'admin' ? { privacy: (db.prepare("SELECT COUNT(*) AS n FROM users u WHERE u.active = 1 AND u.role != 'admin' AND COALESCE(u.kind, 'person') != 'agent' AND NOT EXISTS (SELECT 1 FROM permissions p WHERE p.user_id = u.id AND p.workspace_id = ? AND p.board_id IS NULL)").get(w.id) as { n: number }).n === 0 ? 'open' : 'closed' } : {}),
+        ...(asAdmin(req) ? { privacy: (db.prepare("SELECT COUNT(*) AS n FROM users u WHERE u.active = 1 AND u.role != 'admin' AND COALESCE(u.kind, 'person') != 'agent' AND NOT EXISTS (SELECT 1 FROM permissions p WHERE p.user_id = u.id AND p.workspace_id = ? AND p.board_id IS NULL)").get(w.id) as { n: number }).n === 0 ? 'open' : 'closed' } : {}),
         folders: folders.filter(f => f.workspace_id === w.id),
         // saved templates are not boards in the sidebar; they show under "Create from template"
         templates: boards.filter(b => b.workspace_id === w.id && b.kind === 'template').map(b => ({ id: b.id, name: b.name })),
@@ -61,7 +61,7 @@ export function workspaceRoutes(db: DB) {
   });
 
   r.get('/automations', (req, res) => {
-    if (req.user!.role !== 'admin') return res.status(403).json({ error: 'admin only' });
+    if (!asAdmin(req)) return res.status(403).json({ error: 'admin only' });
     const rows = db.prepare("SELECT id, name, automations FROM boards WHERE kind = 'board' AND archived = 0 ORDER BY workspace_id, position").all() as any[];
     res.json({ boards: rows.map(b => ({ ...b, automations: JSON.parse(b.automations) })) });
   });
@@ -85,7 +85,7 @@ export function workspaceRoutes(db: DB) {
 
   // Run the time-based rules now (they also run every hour). Optional date for checks.
   r.post('/automations/run', (req, res) => {
-    if (req.user!.role !== 'admin') return res.status(403).json({ error: 'admin only' });
+    if (!asAdmin(req)) return res.status(403).json({ error: 'admin only' });
     const d = typeof req.body?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.body.date) ? new Date(req.body.date + 'T09:00:00') : new Date();
     res.json({ done: runTimed(db, d) });
   });
@@ -116,7 +116,7 @@ export function workspaceRoutes(db: DB) {
   // admin creates workspaces (icon: emoji, or a coloured square with the initial)
   // Admin > Workspaces: rename / icon, reorder by drag, delete (only when no live boards are left)
   r.patch('/workspaces/:id', (req, res) => {
-    if (req.user!.role !== 'admin') return res.status(403).json({ error: 'admin only' });
+    if (!asAdmin(req)) return res.status(403).json({ error: 'admin only' });
     const id = Number(req.params.id), b = req.body ?? {};
     if (!db.prepare('SELECT 1 FROM workspaces WHERE id = ?').get(id)) return res.status(404).json({ error: 'not found' });
     if (typeof b.name === 'string' && b.name.trim()) db.prepare('UPDATE workspaces SET name = ? WHERE id = ?').run(b.name.trim().slice(0, 60), id);
@@ -129,13 +129,13 @@ export function workspaceRoutes(db: DB) {
     res.json({ ok: true });
   });
   r.post('/workspaces/order', (req, res) => {
-    if (req.user!.role !== 'admin') return res.status(403).json({ error: 'admin only' });
+    if (!asAdmin(req)) return res.status(403).json({ error: 'admin only' });
     const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(Number) : [];
     ids.forEach((id: number, i: number) => db.prepare('UPDATE workspaces SET position = ? WHERE id = ?').run(i + 1, id));
     res.json({ ok: true });
   });
   r.delete('/workspaces/:id', (req, res) => {
-    if (req.user!.role !== 'admin') return res.status(403).json({ error: 'admin only' });
+    if (!asAdmin(req)) return res.status(403).json({ error: 'admin only' });
     const id = Number(req.params.id);
     const w = db.prepare('SELECT key, name FROM workspaces WHERE id = ?').get(id) as { key: string; name: string } | undefined;
     if (!w) return res.status(404).json({ error: 'not found' });
@@ -150,7 +150,7 @@ export function workspaceRoutes(db: DB) {
   });
 
   r.post('/workspaces', (req, res) => {
-    if (req.user!.role !== 'admin') return res.status(403).json({ error: 'admin only' });
+    if (!asAdmin(req)) return res.status(403).json({ error: 'admin only' });
     const name = String(req.body?.name ?? '').trim();
     if (!name) return res.status(400).json({ error: 'Name is required' });
     const emoji = String(req.body?.emoji ?? '').trim().slice(0, 8);
@@ -182,7 +182,7 @@ export function workspaceRoutes(db: DB) {
       ...(Array.isArray(v.hide) && v.hide.length ? { hide: v.hide.map(Number).filter(Boolean) } : {}),
       ...(Number(v.groupBy) ? { groupBy: Number(v.groupBy) } : {}) }))), id);
     if (Array.isArray(automations)) {
-      if (req.user!.role !== 'admin') return res.status(403).json({ error: 'admin only' });
+      if (!asAdmin(req)) return res.status(403).json({ error: 'admin only' });
       db.prepare('UPDATE boards SET automations = ? WHERE id = ?').run(JSON.stringify(automations), id);
     }
     if (meta && typeof meta === 'object') {
@@ -197,7 +197,7 @@ export function workspaceRoutes(db: DB) {
     if (typeof archived === 'boolean') db.prepare('UPDATE boards SET archived = ? WHERE id = ?').run(archived ? 1 : 0, id);
     // Move to workspace (admin), optionally into one of its folders; goes to the top
     if (req.body?.workspace_id != null) {
-      if (req.user!.role !== 'admin') return res.status(403).json({ error: 'admin only' });
+      if (!asAdmin(req)) return res.status(403).json({ error: 'admin only' });
       const wid = Number(req.body.workspace_id);
       if (!db.prepare('SELECT 1 FROM workspaces WHERE id = ?').get(wid)) return res.status(400).json({ error: 'no such workspace' });
       const fid = req.body.folder_id != null && db.prepare('SELECT 1 FROM folders WHERE id = ? AND workspace_id = ?').get(Number(req.body.folder_id), wid) ? Number(req.body.folder_id) : null;
@@ -214,7 +214,7 @@ export function workspaceRoutes(db: DB) {
     // Deleting a board needs edit on the whole workspace, not just the board.
     if (!atLeast(workspaceLevel(db, req.user!, b.workspace_id), 'edit')) return res.status(403).json({ error: 'no edit right on this workspace' });
     // boards with a key have behaviour of their own (Project Register, payments, schedules ...)
-    if ((b as any).key && req.user!.role !== 'admin') return res.status(403).json({ error: 'The app needs this board. Only an admin can delete it.' });
+    if ((b as any).key && !asAdmin(req)) return res.status(403).json({ error: 'The app needs this board. Only an admin can delete it.' });
     db.prepare('DELETE FROM boards WHERE id = ?').run(id);
     res.json({ ok: true });
   });

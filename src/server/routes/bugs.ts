@@ -3,7 +3,7 @@ import { Router } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { DB } from '../db.js';
-import { requireUser } from '../auth.js';
+import { requireUser, asAdmin } from '../auth.js';
 import { mayAttach } from '../attached.js';
 import { UPLOADS } from './files.js';
 import { notify } from './updates.js';
@@ -73,7 +73,7 @@ export function bugRoutes(db: DB) {
   r.delete('/bugs/:id', (req, res) => {
     const b = get(req.params.id);
     if (!b) return res.status(404).json({ error: 'not found' });
-    if (b.user_id !== req.user!.id && req.user!.role !== 'admin') return res.status(403).json({ error: 'Only the author or an admin can delete this' });
+    if (b.user_id !== req.user!.id && !asAdmin(req)) return res.status(403).json({ error: 'Only the author or an admin can delete this' });
     db.prepare('DELETE FROM bugs WHERE id = ?').run(b.id);
     res.json({ ok: true });
   });

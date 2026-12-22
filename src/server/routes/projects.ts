@@ -1,7 +1,7 @@
 import { carryCell } from '../values.js';
 import { Router } from 'express';
 import type { DB } from '../db.js';
-import { requireUser } from '../auth.js';
+import { requireUser, asAdmin } from '../auth.js';
 import { atLeast, boardLevel, workspaceLevel } from '../perms.js';
 import { projectFolderChoices, createProject } from '../projects.js';
 import { TEMPLATES } from '../structure.js';
@@ -77,12 +77,12 @@ export function projectRoutes(db: DB) {
 
   // Admin Templates page: every template, delete, move between workspaces.
   r.get('/templates', (req, res) => {
-    if (req.user!.role !== 'admin') return res.status(403).json({ error: 'admin only' });
+    if (!asAdmin(req)) return res.status(403).json({ error: 'admin only' });
     res.json({ templates: db.prepare(`SELECT b.id, b.name, b.kind, b.workspace_id, w.name AS workspace, (SELECT COUNT(*) FROM items i WHERE i.board_id = b.id) AS items
       FROM boards b JOIN workspaces w ON w.id = b.workspace_id WHERE b.archived = 0 AND (b.kind = 'template' OR (b.kind = 'board' AND b.name LIKE '%template%' AND w.key = 'marketing')) ORDER BY w.position, b.name`).all() });
   });
   r.patch('/templates/:id', (req, res) => {
-    if (req.user!.role !== 'admin') return res.status(403).json({ error: 'admin only' });
+    if (!asAdmin(req)) return res.status(403).json({ error: 'admin only' });
     const id = Number(req.params.id), ws = Number(req.body?.workspace_id);
     if (!db.prepare('SELECT 1 FROM workspaces WHERE id = ?').get(ws)) return res.status(400).json({ error: 'bad workspace' });
     const b = db.prepare('SELECT kind FROM boards WHERE id = ?').get(id) as { kind: string } | undefined;
