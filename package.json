@@ -15,7 +15,10 @@
     "backup": "node --disable-warning=ExperimentalWarning --import tsx scripts/backup.ts",
     "reset-password": "node --disable-warning=ExperimentalWarning --import tsx scripts/reset-password.ts",
     "test": "tsc && node scripts/i18n.mjs --check && playwright test",
-    "mcp": "node --disable-warning=ExperimentalWarning --import tsx src/mcp/stdio.ts"
+    "mcp": "node --disable-warning=ExperimentalWarning --import tsx src/mcp/stdio.ts",
+    "desktop:bundle": "npm run build && esbuild desktop/main.ts --bundle --platform=node --format=cjs --target=node24 --external:electron --outfile=desktop/dist/main.cjs && esbuild src/server/index.ts --bundle --platform=node --format=cjs --target=node24 --outfile=desktop/dist/server.cjs --metafile=desktop/meta.json && node scripts/third-party-licenses.mjs desktop/meta.json desktop/dist/THIRD-PARTY-LICENSES.txt",
+    "desktop": "npm run desktop:bundle && electron-builder --publish never",
+    "preview:build": "npm run build && node preview/build.mjs"
   },
   "dependencies": {
     "esbuild": "^0.28.2",
@@ -26,6 +29,9 @@
     "@playwright/test": "^1.65.2",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.11",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "sql.js": "1.17.0",
     "typescript": "^7.0.2"
   }
 }

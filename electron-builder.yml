@@ -1,0 +1,54 @@
+# The desktop app: npm run desktop (builds it for the computer it runs on). GitHub Actions builds all three (.github/workflows/desktop.yml).
+appId: org.wednesday-contributors.wednesday
+productName: Wednesday
+copyright: Wednesday contributors, AGPL-3.0
+directories:
+  output: desktop/release
+  buildResources: desktop/build
+# everything the app needs is bundled into desktop/dist; no node_modules in the app
+files:
+  - package.json
+  - desktop/dist/**
+  - public/**
+  - "!public/locales/_template.json"
+  - "!**/node_modules/**"
+asar: false
+# Electron's switches, set in the app itself when it is built (inspect stays on: desktop/smoke.ts needs it). file:// pages get no rights beyond a normal browser's
+# (the app never shows file:// pages: the window loads only http://127.0.0.1). desktop/smoke.ts checks it.
+electronFuses:
+  grantFileProtocolExtraPrivileges: false
+  # the app cannot be started as plain Node (ELECTRON_RUN_AS_NODE), nor take options from NODE_OPTIONS / NODE_EXTRA_CA_CERTS
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+extraMetadata:
+  main: desktop/dist/main.cjs
+  productName: Wednesday # also the name of the data folder (Application Support/Wednesday, %APPDATA%\Wednesday)
+mac:
+  category: public.app-category.productivity
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+  # not signed by Apple: "-" signs it only for this build (Apple Silicon needs that to open it at all).
+  # People open it once with System Settings > Privacy & Security > Open Anyway (README).
+  identity: "-"
+  # hardened runtime is for apps notarized by Apple; with the "-" signature it would stop the app from starting
+  hardenedRuntime: false
+dmg:
+  artifactName: Wednesday-${version}-mac-${arch}.dmg
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  # one click, for this user only, no admin rights needed
+  oneClick: true
+  perMachine: false
+  artifactName: Wednesday-${version}-windows-setup.exe
+linux:
+  category: Office
+  target:
+    - target: AppImage
+      arch: [x64]
+appImage:
+  artifactName: Wednesday-${version}-linux-x64.AppImage
+publish: null

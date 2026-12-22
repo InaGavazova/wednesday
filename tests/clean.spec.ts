@@ -4,7 +4,8 @@ import path from 'node:path';
 
 // What must never reach a public repository: keys, tokens, real email addresses, databases.
 const SKIP = new Set(['node_modules', 'data', 'test-results', 'playwright-report', '.git']);
-const all = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap(f => SKIP.has(f.name) ? [] : f.isDirectory() ? all(path.join(d, f.name)) : [path.join(d, f.name)]);
+const BUILT = new Set(['desktop/release', 'desktop/dist', 'preview/dist']); // made by npm run desktop, not in git
+const all = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap(f => SKIP.has(f.name) || BUILT.has(path.join(d, f.name)) ? [] : f.isDirectory() ? all(path.join(d, f.name)) : [path.join(d, f.name)]);
 const TEXT = /\.(ts|mjs|js|json|css|html|md|yml|yaml|service|svg|txt|example)$|LICENSE$|Dockerfile$|\.gitignore$|\.dockerignore$/;
 const BAD: [string, RegExp][] = [
   ['private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],

@@ -5,5 +5,10 @@ backups/
 *.db-*
 .env
 public/app.js
+public/wednesday-mcp.mjs
 test-results/
 playwright-report/
+desktop/dist/
+desktop/release/
+preview/dist/
+desktop/meta.json
