@@ -1,0 +1,39 @@
+# The browser preview on GitHub Pages: the whole app runs in the visitor's browser with example content,
+# and nothing is saved. Before the first run: Settings > Pages > Source: GitHub Actions.
+# Then run it by hand: Actions > Preview on GitHub Pages > Run workflow.
+name: Preview on GitHub Pages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1' # the desktop app is not needed here
+      - run: npm run preview:build
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: preview/dist
+      - id: deployment
+        uses: actions/deploy-pages@v4
