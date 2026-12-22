@@ -25,7 +25,7 @@ One Node.js process: Express serves a JSON API and one page. The data is in SQLi
 | `src/client/bugs.ts` | The bug button and its panel |
 | `src/client/i18n.ts` | `_()` and `_n()` |
 | `src/shared/` | Used by both sides: palettes, links, Gantt |
-| `Dockerfile`, `docker-compose.yml` | The container. What it must do: [DOCKER-ACCEPTANCE.md](DOCKER-ACCEPTANCE.md) |
+| `Dockerfile`, `docker-compose.yml` | The container. |
 
 ## Data
 
