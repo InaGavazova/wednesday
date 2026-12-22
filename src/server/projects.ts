@@ -75,7 +75,7 @@ export function projectTitle(num: string, client: string, project: string, pkg: 
 }
 
 /** Called after any change to an item. Only acts on Project Register rows with a project number. */
-export function projectSync(db: DB, itemId: number, userId: number, created = false): { createdBoard?: number } {
+export function projectSync(db: DB, itemId: number, userId: number, created = false, dates?: CreateProject['dates']): { createdBoard?: number } {
   const it = db.prepare('SELECT i.board_id, i.parent_id, b.key FROM items i JOIN boards b ON b.id = i.board_id WHERE i.id = ?').get(itemId) as { board_id: number; parent_id: number | null; key: string | null } | undefined;
   if (!it || it.parent_id || it.key !== REGISTER) return {};
   const row = rowValues(db, itemId);
@@ -103,7 +103,7 @@ export function projectSync(db: DB, itemId: number, userId: number, created = fa
 
   let lb = linkedBoard(db, itemId);
   if (!lb && created) {
-    const bid = createProject(db, { name: title, userId, meta: { src_item: itemId, short: pname || typed || num } });
+    const bid = createProject(db, { name: title, userId, meta: { src_item: itemId, short: pname || typed || num }, dates });
     out.createdBoard = bid;
     lb = linkedBoard(db, itemId)!;
     const ap = db.prepare("SELECT id FROM boards WHERE key = 'allpay'").get() as { id: number } | undefined;

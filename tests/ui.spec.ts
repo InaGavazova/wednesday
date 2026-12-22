@@ -58,9 +58,9 @@ test('My work: every row and header 38px with 13.5px text', async ({ page }) => 
   await loginOk(page);
   await page.goto('/#pg-mywork');
   await page.locator('.mwt tbody tr').first().waitFor();
-  const hs = await page.locator('.mwt tr').evaluateAll(rs => rs.map(r => Math.round(r.getBoundingClientRect().height * 10) / 10));
+  await page.evaluate(() => document.fonts.ready); // the rows settle once the font is in (slow under load)
+  const heights = () => page.locator('.mwt tr').evaluateAll(rs => rs.map(r => Math.round(r.getBoundingClientRect().height * 10) / 10));
   // the first row of a collapsed-border table can carry half a border more
-  expect(Math.max(...hs) - Math.min(...hs), JSON.stringify(hs)).toBeLessThanOrEqual(1);
-  expect(Math.round(Math.min(...hs))).toBe(38);
+  await expect.poll(async () => { const hs = await heights(); return Math.max(...hs) - Math.min(...hs) <= 1 && Math.round(Math.min(...hs)) === 38 ? 'ok' : JSON.stringify(hs); }).toBe('ok');
   expect(await page.locator('.mwt td.nm').first().evaluate(e => getComputedStyle(e).fontSize)).toBe('13.5px');
 });

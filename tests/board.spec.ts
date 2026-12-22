@@ -239,6 +239,31 @@ test('My work leaves out record boards (Projects 20xx, Wins, Goals, payments) an
   expect(items.some((i: any) => ['Standard', 'Won', 'Done', 'Fully Paid'].includes(i.status?.label))).toBe(false);
 });
 
+test('My work lists each group by the date it shows (a timeline by its end), then by name', async ({ baseURL }) => {
+  const a = await apiAs(baseURL!);
+  const me = (await (await a.get('/api/me')).json()).user.id;
+  // a Monday, so the whole week is ahead; dates on two boards: one with a Date column, one with only a Timeline
+  const today = '2031-03-03', day = (n: number) => `2031-03-${String(3 + n).padStart(2, '0')}`;
+  const dateB = await full(a, await newBoard(a, 'projects', 'Sort by date'));
+  const lineB = await full(a, await newBoard(a, 'projects', 'Sort by timeline'));
+  await a.delete(`/api/columns/${lineB.columns.find((c: any) => c.type === 'date').id}`);
+  const tl = (await (await a.post(`/api/boards/${lineB.board.id}/columns`, { data: { type: 'timeline', title: 'When' } })).json()).id;
+  const mk = async (b: any, col: number, n: string, value: unknown) => {
+    const { id } = await (await a.post(`/api/boards/${b.board.id}/items`, { data: { group_id: b.groups[0].id, name: n } })).json();
+    await a.put(`/api/items/${id}/values/${b.columns.find((c: any) => c.type === 'people').id}`, { data: { value: [me] } });
+    await a.put(`/api/items/${id}/values/${col}`, { data: { value } });
+  };
+  const dc = dateB.columns.find((c: any) => c.type === 'date').id;
+  await mk(lineB, tl, 'Sort T ends day 6', { from: day(1), to: day(6) }); // starts early, ends late
+  await mk(dateB, dc, 'Sort D day 3 b', day(3));
+  await mk(dateB, dc, 'Sort D day 3 a', day(3));
+  await mk(lineB, tl, 'Sort T ends day 4', { from: day(2), to: day(4) });
+  await mk(dateB, dc, 'Sort D day 2', day(2));
+  const { items } = await (await a.get(`/api/mywork?today=${today}`)).json();
+  const week = items.filter((i: any) => i.cat === 'week' && i.name.startsWith('Sort '));
+  expect(week.map((i: any) => i.name)).toEqual(['Sort D day 2', 'Sort D day 3 a', 'Sort D day 3 b', 'Sort T ends day 4', 'Sort T ends day 6']);
+});
+
 test('My work: Overdue / Today / This week, date regroups, Done removes', async ({ page, baseURL }) => {
   const a = await apiAs(baseURL!);
   const id = await newBoard(a, 'projects', 'My work test');

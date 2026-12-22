@@ -57,7 +57,9 @@ export function myworkRoutes(db: DB) {
         rows.push({ item_id: it.id, name: it.name, board_id: b.id, board: b.name, group: it.group_name, color: it.color, date_col: dateC.id, date_type: dateC.type, from: a, to: e, status: st, cat });
       }
     }
-    rows.sort((x, y) => (x.from < y.from ? -1 : 1));
+    // by the date the page shows: a timeline shows its end date, a date column its day; then by name
+    const shown = (r: any) => (r.date_type === 'timeline' ? r.to : r.from) as string;
+    rows.sort((x, y) => shown(x).localeCompare(shown(y)) || String(x.name).localeCompare(String(y.name)) || x.item_id - y.item_id);
     res.json({ today, weekEnd, items: rows });
   });
   return r;

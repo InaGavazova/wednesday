@@ -30,11 +30,14 @@ export function seedDemo(db: DB, userId: number) {
     ['1002', { Date: day(-12), Client: 'Sample School', 'Project name': 'Spring campaign', Package: 'Premium', Industry: 'Education', Channel: 'Referral', Budget: 7800, Expense: 900, 'Expense Description': 'Print', People: me }],
     ['1003', { Date: day(-3), Client: 'Example Bakery', 'Project name': 'Newsletter', Package: 'Basic', Industry: 'Retail', Channel: 'Returning client', Budget: 1200, People: me }],
   ];
-  for (const [name, cells] of register) projectSync(db, addRow(db, 'register', 0, name, cells, userId), userId, true);
-  createProject(db, {
-    name: 'Office move', tpl: 'project', folder: 'Internal projects', userId,
-    dates: [['Done', day(-14), day(-12)], ['Done', day(-11), day(-10)], ['In progress', day(-3), day(1)], ['', day(2), day(4)], ['', day(5)], ['', day(6), day(9)], ['', day(10)], ['', day(11)], ['', day(12), day(18)], ['', day(19)], ['', day(20), day(22)]],
+  // The same steps for every project, as days from its start: the Gantt of each project board has bars
+  const steps: [number, number?][] = [[0, 2], [3, 4], [5, 9], [10, 12], [13], [14, 17], [18], [19], [20, 26], [27], [28, 30]];
+  const plan = (start: number) => steps.map(([a, b]): [string, string, string?] => {
+    const to = start + (b ?? a);
+    return [to < 0 ? 'Done' : start + a <= 0 ? 'In progress' : '', day(start + a), b === undefined ? undefined : day(to)];
   });
+  register.forEach(([name, cells], i) => projectSync(db, addRow(db, 'register', 0, name, cells, userId), userId, true, plan([-30, -12, -3][i])));
+  createProject(db, { name: 'Office move', tpl: 'project', folder: 'Internal projects', userId, dates: plan(-14) });
   addRow(db, 'tasks', 0, 'Try dragging this task to another group', { 'Task owner': me, Status: 'In progress', 'Due date': day(0), Priority: 'High' }, userId);
   addRow(db, 'tasks', 0, 'Invite your team (Admin > Users)', { 'Task owner': me, 'Due date': day(2), Priority: 'Medium' }, userId);
   addRow(db, 'tasks', 0, 'Set your name, logo and colours (Admin > Branding)', { 'Task owner': me, 'Due date': day(3), Priority: 'Medium' }, userId);
