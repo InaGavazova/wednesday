@@ -13,6 +13,10 @@ One Node.js process: Express serves a JSON API and one page. The data is in SQLi
 | `src/server/perms.ts` | Who may see and edit what |
 | `src/server/attached.ts` | Who may open an uploaded file |
 | `src/server/values.ts` | The only place that stores cells |
+| `src/server/apikeys.ts` | Personal API keys: the check, the limit and the log |
+| `preview/` | The browser preview for GitHub Pages: `boot.ts` runs the real server in the page on sql.js, `sw.js` hands it the requests that are not fetch(), `shims/` stand in for Express, node:sqlite, fs, path, crypto and Buffer; `build.mjs` makes `preview/dist` |
+| `desktop/` | The desktop app: `main.ts` runs the normal server inside Electron and opens a window; `smoke.ts` checks a built app; `electron-builder.yml` and `.github/workflows/desktop.yml` build it |
+| `src/server/mcp-route.ts`, `src/mcp/` | MCP for AI agents, over HTTP (`/mcp`) and stdio. See [MCP.md](MCP.md) |
 | `src/server/clean.ts` | Checks colours, links and settings before they are stored |
 | `src/server/seed.ts`, `structure.ts` | Workspaces, boards and templates of a new installation |
 | `src/server/demo.ts` | The optional examples |

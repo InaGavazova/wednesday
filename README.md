@@ -5,7 +5,7 @@
 **An open-source, self-hosted alternative to the big project management platforms.**<br>
 Boards, timelines, calendars and automations for small teams, on your own server and in your own colours.
 
-[Features](#features) · [Install](#install) · [Put it on a server](#put-it-on-a-server) · [Translate](docs/TRANSLATING.md)
+[Try it in your browser](https://inagavazova.github.io/wednesday/) · [Features](#features) · [Desktop app](#desktop-app-for-mac-and-windows) · [Install](#install) · [Put it on a server](#put-it-on-a-server) · [Translate](docs/TRANSLATING.md)
 
 <img src="docs/screenshots/board.png" alt="A board with groups, people, statuses, timelines and budgets" width="100%">
 
@@ -22,6 +22,8 @@ Wednesday is the tool I wanted: simple, fast, on your own server, and free.
 ## See it work
 
 Change a status, add an item, then look at the same work as a Kanban, a Gantt and a calendar.
+
+Or [try it in your browser](https://inagavazova.github.io/wednesday/), with example content. It runs entirely in your browser and nothing is saved: a reload starts again.
 
 <img src="docs/screenshots/demo.gif" alt="Changing a status, adding an item and switching between the views" width="100%">
 
@@ -52,15 +54,54 @@ Change a status, add an item, then look at the same work as a Kanban, a Gantt an
 - **Team**: updates with @mentions, notifications, My work, personal schedules, a knowledge hub
 - **Client links**: a read-only Gantt for a client, without an account and without your internal rows
 - **Bug button**: anyone can report a problem with a screenshot and follow it until it is fixed
+- **AI agents**: Claude Code, Claude Desktop and other agents work in Wednesday over MCP, with a personal API key that has your rights. See [docs/MCP.md](docs/MCP.md)
 - **Branding**: your own name, logo and colours
 - **Languages**: English, plus one JSON file for each language you add
 - **Private**: one SQLite file and one folder on your server, no tracking
 
 The only request to another site is optional: typing an amount in USD on All Payments asks the European Central Bank for that day's exchange rate.
 
+## Desktop app for Mac and Windows
+
+For one person on one computer. Download, install and open it like any other app. No server, no Docker, no Node.js. Your data stays on this computer. The app window loads nothing from other sites: no fonts, scripts or files from Google or anyone else.
+
+Download the file for your computer from [Releases](https://github.com/InaGavazova/wednesday/releases).
+
+The app is not signed by Apple or Microsoft, so the first time, your computer asks if you trust it. These are the steps.
+
+**Mac**
+
+1. Download `Wednesday-…-mac-arm64.dmg` for a Mac with an Apple chip (M1 or newer), or `Wednesday-…-mac-x64.dmg` for an older Mac with an Intel chip. Not sure? Apple menu > **About This Mac**: "Chip: Apple" means arm64.
+2. Open the `.dmg` file and drag **Wednesday** into **Applications**.
+3. Open Wednesday from Applications. The Mac says that it cannot check the app: click **Done**, not Move to Trash.
+4. Open **System Settings > Privacy & Security** and scroll down. Next to "Wednesday was blocked", click **Open Anyway**. Click **Open Anyway** again and enter your Mac password.
+
+From then on, it opens normally.
+
+**Windows**
+
+1. Download `Wednesday-…-windows-setup.exe`.
+2. Open it. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**.
+3. It installs itself in a few seconds, for your user only (no admin rights needed), and opens. Next time, open it from the Start menu.
+
+**The first time it opens**, it asks for your name, email and a password. That makes your admin account. You can start with a few examples or with empty boards.
+
+**Your data** is in this folder. To back it up, close Wednesday and copy the folder.
+
+- Mac: `~/Library/Application Support/Wednesday`
+- Windows: `%APPDATA%\Wednesday`
+
+**A new version:** download it and install it the same way, over the old one. Your data stays.
+
+Only this computer can open the app. For a team, where everybody opens Wednesday in their browser, use Docker below.
+
+There is also a Linux version, `Wednesday-…-linux-x64.AppImage`: make it executable and open it. Its data is in `~/.config/Wednesday`.
+
+Before every release, each file is opened once automatically on its own system: first run, the admin account, close, open again. So far it has been opened only automatically, on Linux. Nobody has tried it by hand on a Mac or Windows yet.
+
 ## Install
 
-The easiest way is Docker. The commands are the same on Windows, Mac and Linux, and you do not need Node.js. It has not been tested on Windows and Mac yet.
+With Docker, Wednesday runs on a server or on your computer, for a whole team. The commands are the same on Windows, Mac and Linux, and you do not need Node.js. It has not been tested on Windows and Mac yet.
 
 1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and start it. On a Linux server, install [Docker Engine](https://docs.docker.com/engine/install/) with the Compose plugin instead.
 
@@ -235,6 +276,10 @@ npm install
 npx playwright install chromium   # once, for the tests
 npm test
 ```
+
+The desktop app: `npm run desktop` builds it for the computer it runs on, into `desktop/release`. On Linux, `node --import tsx desktop/smoke.ts desktop/release/linux-unpacked/wednesday` opens it once to check it. [.github/workflows/desktop.yml](.github/workflows/desktop.yml) builds and checks all three.
+
+The browser preview: `npm run preview:build` makes `preview/dist`, static files for any web server. The real server code runs in the browser on an in-memory SQLite (sql.js); `preview/` has the small stand-ins for Node and Express. [.github/workflows/preview.yml](.github/workflows/preview.yml) puts it on GitHub Pages.
 
 The tests use the ports 4710 to 4713. If one is taken: `TEST_PORT=5710 npm test`.
 
