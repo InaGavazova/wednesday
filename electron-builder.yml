@@ -25,16 +25,17 @@ extraMetadata:
   productName: Wednesday # also the name of the data folder (Application Support/Wednesday, %APPDATA%\Wednesday)
 mac:
   category: public.app-category.productivity
+  # built on Linux (.github/workflows/desktop.yml): a zip with Wednesday.app, which the workflow then signs with rcodesign
   target:
-    - target: dmg
+    - target: zip
       arch: [arm64, x64]
-  # not signed by Apple: "-" signs it only for this build (Apple Silicon needs that to open it at all).
+  artifactName: Wednesday-${version}-mac-${arch}.zip
+  # not signed by Apple: "-" signs it only for this build when it is built on a Mac (Apple Silicon needs that to open it at all).
+  # On Linux electron-builder cannot sign, so the workflow puts the same "-" signature on with rcodesign.
   # People open it once with System Settings > Privacy & Security > Open Anyway (README).
   identity: "-"
   # hardened runtime is for apps notarized by Apple; with the "-" signature it would stop the app from starting
   hardenedRuntime: false
-dmg:
-  artifactName: Wednesday-${version}-mac-${arch}.dmg
 win:
   target:
     - target: nsis

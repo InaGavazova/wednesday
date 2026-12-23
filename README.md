@@ -71,8 +71,8 @@ The app is not signed by Apple or Microsoft, so the first time, your computer as
 
 **Mac**
 
-1. Download `Wednesday-…-mac-arm64.dmg` for a Mac with an Apple chip (M1 or newer), or `Wednesday-…-mac-x64.dmg` for an older Mac with an Intel chip. Not sure? Apple menu > **About This Mac**: "Chip: Apple" means arm64.
-2. Open the `.dmg` file and drag **Wednesday** into **Applications**.
+1. Download `Wednesday-…-mac-arm64.zip` for a Mac with an Apple chip (M1 or newer), or `Wednesday-…-mac-x64.zip` for an older Mac with an Intel chip. Not sure? Apple menu > **About This Mac**: "Chip: Apple" means arm64.
+2. Open the `.zip` file (double-click it in Downloads). It unpacks into **Wednesday**. Drag **Wednesday** into **Applications**.
 3. Open Wednesday from Applications. The Mac says that it cannot check the app: click **Done**, not Move to Trash.
 4. Open **System Settings > Privacy & Security** and scroll down. Next to "Wednesday was blocked", click **Open Anyway**. Click **Open Anyway** again and enter your Mac password.
 
@@ -97,7 +97,7 @@ Only this computer can open the app. For a team, where everybody opens Wednesday
 
 There is also a Linux version, `Wednesday-…-linux-x64.AppImage`: make it executable and open it. Its data is in `~/.config/Wednesday`.
 
-Before every release, each file is opened once automatically on its own system: first run, the admin account, close, open again. So far it has been opened only automatically, on Linux. Nobody has tried it by hand on a Mac or Windows yet.
+Before every release, the Windows and Linux files are opened once automatically on their own system: first run, the admin account, close, open again. The Mac files are built and signed on Linux, so they are not opened automatically. Nobody has tried the app by hand on a Mac or Windows yet.
 
 ## Install
 

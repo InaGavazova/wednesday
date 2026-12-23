@@ -1,6 +1,7 @@
-# The desktop app for Mac, Windows and Linux. Each one is built on its own system and opened once by desktop/smoke.ts
-# (first run, admin account, close, open again). Run it by hand (Actions > Desktop app > Run workflow) to get the files
-# as artifacts, or push a tag like v1.0.0: then the files also go into a draft release, which a maintainer publishes.
+# The desktop app for Mac, Windows and Linux. Windows and Linux are built on their own system and opened once by desktop/smoke.ts
+# (first run, admin account, close, open again). The Mac app is built on Linux (GitHub's Mac machines often never start),
+# signed ad-hoc with rcodesign (scripts/mac-sign.sh) and not opened: a Mac app cannot run on Linux.
+# Run it by hand (Actions > Desktop app > Run workflow) to get the files as artifacts, or push a tag like v1.0.0: then the files also go into a draft release, which a maintainer publishes.
 name: Desktop app
 
 on:
@@ -17,20 +18,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
-            args: --mac
-            exe: desktop/release/mac-arm64/Wednesday.app/Contents/MacOS/Wednesday
-            files: desktop/release/*.dmg
-          - os: windows-latest
+          - name: windows
+            os: windows-latest
             args: --win
             exe: desktop/release/win-unpacked/Wednesday.exe
             files: desktop/release/*.exe
-          - os: ubuntu-latest
+          - name: linux
+            os: ubuntu-latest
             args: --linux
             exe: desktop/release/linux-unpacked/wednesday
             files: desktop/release/*.AppImage
+          - name: mac
+            os: ubuntu-latest
+            args: --mac zip --arm64 --x64
+            files: desktop/release/*-mac-*.zip
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90 # a Mac can wait long for a free GitHub machine; nothing else should take this long
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -42,11 +45,14 @@ jobs:
       - run: npx electron-builder ${{ matrix.args }} --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false' # not signed (README explains how to open it the first time)
+      - name: Sign the Mac app (ad-hoc) and zip it again
+        if: matrix.name == 'mac'
+        run: bash scripts/mac-sign.sh
       - name: Open the app once (first run)
-        if: runner.os != 'Linux'
+        if: matrix.name == 'windows'
         run: node --disable-warning=ExperimentalWarning --import tsx desktop/smoke.ts "${{ matrix.exe }}"
       - name: Open the app once (first run, on a virtual screen)
-        if: runner.os == 'Linux'
+        if: matrix.name == 'linux'
         # On the virtual screen the app sometimes does not close at the end, after all checks have passed.
         # The time limit keeps that from holding the job; the AppImage is uploaded anyway.
         timeout-minutes: 10
@@ -54,7 +60,7 @@ jobs:
         run: xvfb-run -a node --disable-warning=ExperimentalWarning --import tsx desktop/smoke.ts "${{ matrix.exe }}"
       - uses: actions/upload-artifact@v5
         with:
-          name: wednesday-${{ runner.os }}
+          name: wednesday-${{ matrix.name }}
           path: ${{ matrix.files }}
           if-no-files-found: error
 
@@ -75,4 +81,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" --draft \
             --title "Wednesday $GITHUB_REF_NAME" \
-            --notes "Desktop app for Mac, Windows and Linux. Not signed: see the README for what to click the first time."
+            --notes "Desktop app for Mac, Windows and Linux. Not signed by Apple or Microsoft: see the README for what to click the first time. The Mac zips are built on Linux and not opened automatically."
